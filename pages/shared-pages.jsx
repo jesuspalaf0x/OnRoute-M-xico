@@ -423,6 +423,7 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
   const finalNotIncluded = notIncludedItems.length > 0 ? notIncludedItems : [lang==='es'?'Propinas (opcionales)':'Tips (optional)', lang==='es'?'Bebidas alcohólicas':'Alcoholic drinks', lang==='es'?'Gastos personales':'Personal expenses'];
 
   const priceNum = parseFloat(String(tour.price).replace(/[$,]/g, '')) || 0;
+  const SHOW_TOUR_REVIEWS = false;
 
   return (
     <>
@@ -512,7 +513,9 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
               <div style={{ fontSize: 10, color: accent, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>{tour.loc}</div>
               <h1 style={{ fontSize: 40, fontWeight: 800, margin: 0, letterSpacing: -1.2, fontFamily: 'Archivo, sans-serif', lineHeight: 1.05, textWrap: 'balance' }} dangerouslySetInnerHTML={{ __html: tour.t }}></h1>
               <div style={{ display: 'flex', gap: 14, marginTop: 14, fontSize: 12, color: 'rgba(10,10,10,0.7)', flexWrap: 'wrap', rowGap: 8 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><window.Icon name="star" size={12} color="#F5B700" stroke={0}/> <strong>{tour.rating}</strong> ({tour.rev} {lang === 'es' ? 'reseñas' : 'reviews'})</span>
+                {SHOW_TOUR_REVIEWS && (
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><window.Icon name="star" size={12} color="#F5B700" stroke={0}/> <strong>{tour.rating}</strong> ({tour.rev} {lang === 'es' ? 'reseñas' : 'reviews'})</span>
+                )}
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><window.Icon name="clock" size={12} stroke={2}/> {tour.dur} {lang === 'es' ? 'de duración' : 'duration'}</span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><window.Icon name="users" size={12} stroke={2}/> {lang === 'es' ? 'Aforo máx.' : 'Max group'} {meta['num-personas']?.[0] || '12'}</span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{lang === 'es' ? 'Edad min.' : 'Min age'} {meta['edad']?.[0] || '6'}+</span>
@@ -532,7 +535,7 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
                   { id: 'itinerary', label: lang === 'es' ? 'Itinerario' : 'Itinerary' },
                   { id: 'includes',  label: lang === 'es' ? 'Incluye' : 'Includes' },
                   { id: 'bring',     label: lang === 'es' ? 'Qué llevar' : 'What to bring' },
-                  { id: 'reviews',   label: lang === 'es' ? 'Reseñas' : 'Reviews' },
+                  ...(SHOW_TOUR_REVIEWS ? [{ id: 'reviews', label: lang === 'es' ? 'Reseñas' : 'Reviews' }] : []),
                 ].map(x => (
                   <button key={x.id} onClick={() => setTab(x.id)} style={{ padding: '10px 0', border: 'none', background: 'transparent', fontSize: 13, fontWeight: 700, cursor: 'pointer', color: tab === x.id ? '#0a0a0a' : 'rgba(10,10,10,0.5)', borderBottom: '2px solid ' + (tab === x.id ? accent : 'transparent'), marginBottom: -1, fontFamily: 'Inter, sans-serif' }}>{x.label}</button>
                 ))}
@@ -596,7 +599,7 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
                     )}
                   </div>
                 )}
-                {tab === 'reviews' && (
+                {SHOW_TOUR_REVIEWS && tab === 'reviews' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                     {[
                       { n: 'Sarah K.', c: '🇺🇸', d: 'Oct 2025', r: 5, text: lang === 'es' ? 'Experiencia increíble. El guía sabía muchísimo y el cenote fue un sueño.' : 'Incredible experience. The guide was amazing and the cenote was a dream.' },
