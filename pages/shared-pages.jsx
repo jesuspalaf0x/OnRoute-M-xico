@@ -252,16 +252,77 @@ const ToursPage = ({ lang, setPage, setTourIdx }) => {
   );
 };
 
-// PÁGINA: Tour detail — lee el tour seleccionado desde window._selectedTour o fallback
-const TourDetailPage = ({ lang, setPage, routeSlug }) => {
+// PÁGINA: Tour detail — lee el tour seleccionado desde window._selectedTour, catálogo público o vista previa de borrador WP
+const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previewNonce }) => {
   const t = window.COPY[lang];
   const accent = '#1FA84A';
   const accentDark = '#0F6B2E';
 
   const { tours, loading } = window.useWPTours();
+  const [previewTour, setPreviewTour] = React.useState(null);
+  const [previewLoading, setPreviewLoading] = React.useState(!!(isPreview && previewId));
+  const [previewError, setPreviewError] = React.useState(null);
 
-  let tour = window._selectedTour;
-  if (routeSlug && (!tour || tour.slug !== routeSlug)) {
+  React.useEffect(() => {
+    if (!isPreview || !previewId) {
+      setPreviewTour(null);
+      setPreviewLoading(false);
+      setPreviewError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setPreviewLoading(true);
+    setPreviewError(null);
+
+    fetch(`https://onroutemx.com/wp-admin/admin-ajax.php?action=onroute_tour_preview&id=${encodeURIComponent(previewId)}`, {
+      credentials: 'same-origin',
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(res.status === 401 || res.status === 403 ? 'unauthorized' : `HTTP ${res.status}`);
+        }
+        const json = await res.json();
+        if (!json || !json.success || !json.data) {
+          throw new Error('unauthorized');
+        }
+        return json.data;
+      })
+      .then((post) => {
+        if (cancelled) return;
+        const meta = post.mis_datos || {};
+        const priceStr = meta.precio && meta.precio[0] ? `$${meta.precio[0]}` : 'Por cotizar';
+        const imgKey = post.featured_image || 'tulum-tour';
+
+        setPreviewTour({
+          id: post.id,
+          status: post.status,
+          t: post.title || 'Sin título',
+          slug: post.slug,
+          loc: (meta.ubicacion && meta.ubicacion[0]) ? meta.ubicacion[0] : 'Riviera Maya',
+          price: priceStr,
+          dur: (meta['duracion-del-recorrido'] && meta['duracion-del-recorrido'][0]) ? meta['duracion-del-recorrido'][0] : 'Varía',
+          rating: 5.0,
+          rev: 120,
+          tags: (meta['tipo-de-actividad'] || []).filter(Boolean),
+          img: imgKey,
+          isURL: imgKey.startsWith('http'),
+          meta: meta,
+          content: post.content || ''
+        });
+        setPreviewLoading(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setPreviewError(err.message);
+        setPreviewLoading(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [isPreview, previewId]);
+
+  let tour = isPreview ? previewTour : window._selectedTour;
+  if (!isPreview && routeSlug && (!tour || tour.slug !== routeSlug)) {
     const found = tours.find(x => x.slug === routeSlug || x.id == routeSlug);
     if (found) tour = found;
   }
@@ -295,8 +356,25 @@ const TourDetailPage = ({ lang, setPage, routeSlug }) => {
     }
   }, [tour]);
 
-  if (loading && !tour) {
-     return <div style={{textAlign: 'center', padding: '100px 0'}}>Cargando tour...</div>;
+  if ((isPreview && previewLoading) || (!isPreview && loading && !tour)) {
+     return <div style={{textAlign: 'center', padding: '100px 0'}}>Cargando {isPreview ? 'vista previa del borrador' : 'tour'}...</div>;
+  }
+
+  if (isPreview && (previewError || !tour)) {
+     return (
+       <section className="section-pad" style={{ padding: '64px 40px', maxWidth: 720, margin: '0 auto', textAlign: 'center' }}>
+         <div style={{ background: '#fff', borderRadius: 16, padding: 32, border: '1px solid rgba(10,10,10,0.08)' }}>
+           <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: '#b45309', marginBottom: 8 }}>Vista previa de borrador · ID #{previewId}</div>
+           <h2 style={{ fontSize: 24, fontWeight: 800, margin: '0 0 12px', fontFamily: 'Archivo, sans-serif' }}>No se pudo cargar este borrador</h2>
+           <p style={{ fontSize: 14, color: 'rgba(10,10,10,0.7)', lineHeight: 1.6, margin: '0 0 22px' }}>
+             Para ver un tour en borrador por seguridad debes abrirlo directamente desde el botón <strong>«Previsualizar en nueva pestaña»</strong> dentro del editor de WordPress (con tu sesión de administrador activa).
+           </p>
+           <a href={`https://onroutemx.com/wp-admin/post.php?post=${encodeURIComponent(previewId)}&action=edit`} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '12px 20px', borderRadius: 10, background: accent, color: '#fff', fontSize: 13, fontWeight: 700, textDecoration: 'none' }}>
+             Abrir editor en WordPress →
+           </a>
+         </div>
+       </section>
+     );
   }
 
   if (!tour) {
@@ -348,6 +426,14 @@ const TourDetailPage = ({ lang, setPage, routeSlug }) => {
 
   return (
     <>
+      {isPreview && (
+        <div style={{ background: '#fef3c7', borderBottom: '1px solid #f59e0b', padding: '10px 24px', fontSize: 13, color: '#78350f', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+          <span><strong>Vista previa de borrador</strong> (ID #{tour.id} · estado: {tour.status || 'draft'} · aún no publicado)</span>
+          <a href={`https://onroutemx.com/wp-admin/post.php?post=${encodeURIComponent(tour.id)}&action=edit`} style={{ padding: '6px 12px', borderRadius: 8, background: '#78350f', color: '#fff', fontSize: 12, fontWeight: 700, textDecoration: 'none' }}>
+            ← Volver a editar en WordPress
+          </a>
+        </div>
+      )}
       <section className="section-pad" style={{ padding: '24px 40px 0' }}>
         <div style={{ maxWidth: 1200, margin: '0 auto', width: '100%' }}>
           <a onClick={() => setPage('tours')} style={{ fontSize: 12, color: 'rgba(10,10,10,0.6)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}>

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OnRoute México - Tours y Actividades (Reemplazo seguro de JetEngine)
  * Description: Registra de forma nativa el tipo de contenido Tours y Actividades, sus taxonomías, metaboxes y campo REST mis_datos sin depender de JetEngine.
- * Version: 1.1.0
+ * Version: 1.2.0
  * Author: OnRoute México
  */
 
@@ -160,6 +160,35 @@ add_action( 'rest_api_init', function () {
         'schema' => null,
     ] );
 }, 20 );
+
+/**
+ * 2b. Endpoint solo para usuarios logueados con permiso de edición (wp_ajax sin nopriv)
+ * Permite que la SPA React muestre la vista previa real de cualquier tour en borrador
+ * cuando el administrador hace clic en "Previsualizar en nueva pestaña" desde wp-admin.
+ */
+add_action( 'wp_ajax_onroute_tour_preview', function () {
+    $post_id = isset( $_GET['id'] ) ? absint( $_GET['id'] ) : 0;
+    if ( ! $post_id || ! current_user_can( 'edit_post', $post_id ) ) {
+        wp_send_json_error( [ 'message' => 'No autorizado' ], 403 );
+    }
+
+    $post = get_post( $post_id );
+    if ( ! $post || $post->post_type !== 'tours-y-actividades' ) {
+        wp_send_json_error( [ 'message' => 'Tour no encontrado' ], 404 );
+    }
+
+    $thumb_url = get_the_post_thumbnail_url( $post_id, 'full' );
+
+    wp_send_json_success( [
+        'id'             => $post->ID,
+        'status'         => $post->post_status,
+        'slug'           => $post->post_name,
+        'title'          => html_entity_decode( get_the_title( $post ), ENT_QUOTES, 'UTF-8' ),
+        'content'        => apply_filters( 'the_content', $post->post_content ),
+        'featured_image' => $thumb_url ? $thumb_url : '',
+        'mis_datos'      => get_post_meta( $post_id ),
+    ] );
+} );
 
 /**
  * 3. Metabox nativo y seguro en wp-admin para editar precios, horarios, galería e inclusiones
