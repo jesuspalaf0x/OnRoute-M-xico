@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OnRoute México - Tours y Actividades (Reemplazo seguro de JetEngine)
  * Description: Registra de forma nativa el tipo de contenido Tours y Actividades, sus taxonomías, metaboxes y campo REST mis_datos sin depender de JetEngine.
- * Version: 1.0.0
+ * Version: 1.1.0
  * Author: OnRoute México
  */
 
@@ -62,8 +62,96 @@ add_action( 'init', function () {
 }, 20 );
 
 /**
- * 2. Exponer `mis_datos` en la REST API exactamente como espera el frontend React
+ * 2. Registrar metadatos para lectura/escritura segura en la REST API y exponer `mis_datos`
  */
+function onroute_sanitize_checkbox_map( $value ) {
+    if ( ! is_array( $value ) ) {
+        $value = is_string( $value ) ? maybe_unserialize( $value ) : [];
+    }
+    if ( ! is_array( $value ) ) {
+        return [];
+    }
+    $clean = [];
+    foreach ( $value as $label => $checked ) {
+        $clean_label           = sanitize_text_field( (string) $label );
+        $is_true               = ( $checked === true || $checked === 'true' || $checked === 1 || $checked === '1' );
+        $clean[ $clean_label ] = $is_true ? 'true' : 'false';
+    }
+    return $clean;
+}
+
+add_action( 'init', function () {
+    $auth_cb = function ( $allowed, $meta_key, $post_id ) {
+        return $post_id ? current_user_can( 'edit_post', $post_id ) : current_user_can( 'edit_posts' );
+    };
+
+    $text_meta_keys = [
+        'id-exp',
+        'precio',
+        'ubicacion',
+        'duracion-del-recorrido',
+        'hr-de-inicio',
+        'tipo-de-actividad',
+        'num-personas',
+        'edad',
+        'imagen',
+    ];
+    for ( $i = 1; $i <= 9; $i++ ) {
+        $text_meta_keys[] = "horario-$i";
+    }
+
+    foreach ( $text_meta_keys as $meta_key ) {
+        register_post_meta( 'tours-y-actividades', $meta_key, [
+            'single'            => true,
+            'type'              => 'string',
+            'show_in_rest'      => true,
+            'sanitize_callback' => 'sanitize_text_field',
+            'auth_callback'     => $auth_cb,
+        ] );
+    }
+
+    for ( $i = 1; $i <= 9; $i++ ) {
+        register_post_meta( 'tours-y-actividades', "itinerario-de-horario-$i", [
+            'single'            => true,
+            'type'              => 'string',
+            'show_in_rest'      => true,
+            'sanitize_callback' => 'sanitize_textarea_field',
+            'auth_callback'     => $auth_cb,
+        ] );
+    }
+
+    register_post_meta( 'tours-y-actividades', 'pregunta-1', [
+        'single'            => true,
+        'type'              => 'string',
+        'show_in_rest'      => true,
+        'sanitize_callback' => 'wp_kses_post',
+        'auth_callback'     => $auth_cb,
+    ] );
+
+    $checkbox_meta_keys = [
+        'incluir-en-la-experiencia',
+        'no-incluye',
+        'informacion-a-turistas',
+    ];
+    foreach ( $checkbox_meta_keys as $meta_key ) {
+        register_post_meta( 'tours-y-actividades', $meta_key, [
+            'single'            => true,
+            'type'              => 'object',
+            'default'           => [],
+            'show_in_rest'      => [
+                'schema' => [
+                    'type'                 => 'object',
+                    'additionalProperties' => [
+                        'type' => [ 'string', 'boolean' ],
+                    ],
+                ],
+            ],
+            'sanitize_callback' => 'onroute_sanitize_checkbox_map',
+            'auth_callback'     => $auth_cb,
+        ] );
+    }
+}, 25 );
+
 add_action( 'rest_api_init', function () {
     register_rest_field( 'tours-y-actividades', 'mis_datos', [
         'get_callback' => function ( $object ) {
@@ -189,6 +277,10 @@ function onroute_render_tour_metabox( $post ) {
         echo '</div>';
     }
     echo '</div>';
+
+    $nota = get_post_meta( $post->ID, 'pregunta-1', true );
+    echo '<h4 style="margin:20px 0 8px;">Nota destacada para el viajero (pestaña "Qué llevar" — <code>pregunta-1</code>)</h4>';
+    echo '<textarea rows="4" name="onr_meta[pregunta-1]" placeholder="Días de operación, costos adicionales en efectivo, restricciones..." class="widefat">' . esc_textarea( is_string( $nota ) ? $nota : '' ) . '</textarea>';
 }
 
 add_action( 'save_post_tours-y-actividades', function ( $post_id ) {
@@ -208,9 +300,13 @@ add_action( 'save_post_tours-y-actividades', function ( $post_id ) {
     if ( isset( $_POST['onr_meta'] ) && is_array( $_POST['onr_meta'] ) ) {
         foreach ( $_POST['onr_meta'] as $key => $value ) {
             $clean_key = sanitize_key( $key );
-            $clean_val = strpos( $clean_key, 'itinerario-de-horario-' ) === 0
-                ? sanitize_textarea_field( wp_unslash( $value ) )
-                : sanitize_text_field( wp_unslash( $value ) );
+            if ( $clean_key === 'pregunta-1' ) {
+                $clean_val = wp_kses_post( wp_unslash( $value ) );
+            } elseif ( strpos( $clean_key, 'itinerario-de-horario-' ) === 0 ) {
+                $clean_val = sanitize_textarea_field( wp_unslash( $value ) );
+            } else {
+                $clean_val = sanitize_text_field( wp_unslash( $value ) );
+            }
             update_post_meta( $post_id, $clean_key, $clean_val );
         }
     }
