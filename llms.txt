@@ -38,17 +38,13 @@
 - TQO → Chiquilá (Ferry Holbox): $3,185 MXN (~$182 USD)
 - TQO → Bacalar / Mérida: $3,500 MXN (~$200 USD)
 
-### Desde Aeropuerto Internacional de Cancún (CUN)
-- CUN → Cancún Ciudad: $225 MXN (~$13 USD)
-- CUN → Puerto Morelos: $240 MXN (~$14 USD)
-- CUN → Cancún Zona Hotelera: $270 MXN (~$16 USD)
-- CUN → Playa Mujeres: $580 MXN (~$34 USD)
-- CUN → Mayakobá: $650 MXN (~$38 USD)
-- CUN → Playa del Carmen Centro: $850 MXN (~$49 USD) · ~55 min
-- CUN → Playacar: $930 MXN (~$54 USD)
-- CUN → Chiquilá (Ferry Holbox): $1,560 MXN (~$90 USD)
+### Desde Aeropuerto Internacional de Cancún (CUN) — con base operativa en Tulum
+*Al operar con base en Tulum, los traslados desde el Aeropuerto de Cancún (CUN) aplican para rutas hacia Tulum, sur de la Riviera Maya y Yucatán (no operamos traslados locales cortos dentro de Cancún, Puerto Morelos ni Playa del Carmen con origen en CUN).*
+- CUN → Estación Tren Maya Tulum: $2,440 MXN (~$140 USD) · ~1h 40m
 - CUN → Tulum Centro: $2,500 MXN (~$143 USD) · ~1h 45m
-- CUN → Zona Hotelera de Tulum: $2,575 – $2,865 MXN (~$148–$164 USD)
+- CUN → Aldea Zama / Colonia La Veleta: $2,520 – $2,540 MXN (~$144–$146 USD)
+- CUN → Zona Hotelera de Tulum (Zonas 1 a 5): $2,575 – $2,865 MXN (~$148–$164 USD)
+- CUN → Valladolid, Yucatán: $2,960 MXN (~$170 USD)
 - CUN → Aeropuerto Internacional de Tulum (TQO): $3,050 MXN (~$175 USD)
 - CUN → Bacalar / Mérida: $3,500 MXN (~$200 USD)
 
