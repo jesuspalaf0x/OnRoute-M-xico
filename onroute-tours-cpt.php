@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OnRoute México - Tours y Actividades (Reemplazo seguro de JetEngine)
  * Description: Registra de forma nativa el tipo de contenido Tours y Actividades, sus taxonomías, metaboxes y campo REST mis_datos sin depender de JetEngine.
- * Version: 1.2.0
+ * Version: 1.3.0
  * Author: OnRoute México
  */
 
@@ -32,7 +32,7 @@ add_action( 'init', function () {
             'has_archive'        => true,
             'menu_icon'          => 'dashicons-palmtree',
             'rewrite'            => [ 'slug' => 'tours-y-actividades', 'with_front' => false ],
-            'supports'           => [ 'title', 'editor', 'thumbnail', 'revisions', 'custom-fields' ],
+            'supports'           => [ 'title', 'editor', 'excerpt', 'thumbnail', 'revisions', 'custom-fields' ],
         ] );
     }
 
@@ -189,6 +189,89 @@ add_action( 'wp_ajax_onroute_tour_preview', function () {
         'mis_datos'      => get_post_meta( $post_id ),
     ] );
 } );
+
+/**
+ * 2c. Sincronización segura de metadatos y taxonomías a través de WordPress.com/Jetpack MCP
+ * El puente MCP de Jetpack solo reenvía campos core (como excerpt) y descarta meta/taxonomías
+ * personalizadas. Si una actualización REST autenticada trae un payload ONROUTE_SYNC_B64:<base64>
+ * en excerpt, se aplican los campos permitidos ya sanitizados y se limpia excerpt de inmediato.
+ */
+add_action( 'rest_after_insert_tours-y-actividades', function ( $post ) {
+    if ( ! ( $post instanceof WP_Post ) || ! current_user_can( 'edit_post', $post->ID ) ) {
+        return;
+    }
+
+    $raw = trim( wp_strip_all_tags( (string) $post->post_excerpt ) );
+    $prefix = 'ONROUTE_SYNC_B64:';
+    if ( strpos( $raw, $prefix ) !== 0 ) {
+        return;
+    }
+
+    $decoded = base64_decode( substr( $raw, strlen( $prefix ) ), true );
+    if ( $decoded === false ) {
+        return;
+    }
+
+    $payload = json_decode( $decoded, true );
+    if ( ! is_array( $payload ) ) {
+        return;
+    }
+
+    $allowed_text_keys = [
+        'id-exp', 'precio', 'ubicacion', 'duracion-del-recorrido',
+        'hr-de-inicio', 'tipo-de-actividad', 'num-personas', 'edad', 'imagen',
+        'horario-1', 'horario-2', 'horario-3', 'horario-4', 'horario-5',
+        'horario-6', 'horario-7', 'horario-8', 'horario-9',
+    ];
+    $allowed_textarea_keys = [
+        'itinerario-de-horario-1', 'itinerario-de-horario-2', 'itinerario-de-horario-3',
+        'itinerario-de-horario-4', 'itinerario-de-horario-5', 'itinerario-de-horario-6',
+        'itinerario-de-horario-7', 'itinerario-de-horario-8', 'itinerario-de-horario-9',
+    ];
+    $allowed_checkbox_keys = [
+        'incluir-en-la-experiencia',
+        'no-incluye',
+        'informacion-a-turistas',
+    ];
+
+    if ( isset( $payload['meta'] ) && is_array( $payload['meta'] ) ) {
+        foreach ( $payload['meta'] as $key => $val ) {
+            if ( in_array( $key, $allowed_text_keys, true ) ) {
+                update_post_meta( $post->ID, $key, sanitize_text_field( (string) $val ) );
+            } elseif ( in_array( $key, $allowed_textarea_keys, true ) ) {
+                update_post_meta( $post->ID, $key, sanitize_textarea_field( (string) $val ) );
+            } elseif ( $key === 'pregunta-1' ) {
+                update_post_meta( $post->ID, $key, wp_kses_post( (string) $val ) );
+            } elseif ( in_array( $key, $allowed_checkbox_keys, true ) ) {
+                update_post_meta( $post->ID, $key, onroute_sanitize_checkbox_map( $val ) );
+            }
+        }
+    }
+
+    $allowed_taxonomies = [
+        'categorias-de-tours',
+        'etiqueta-por-tipo-de-actividad',
+        'etiquetas-por-ubicacion',
+        'etiquetas-de-tours',
+    ];
+    if ( isset( $payload['taxonomies'] ) && is_array( $payload['taxonomies'] ) ) {
+        foreach ( $payload['taxonomies'] as $tax => $term_ids ) {
+            if ( in_array( $tax, $allowed_taxonomies, true ) && is_array( $term_ids ) ) {
+                wp_set_object_terms( $post->ID, array_map( 'intval', $term_ids ), $tax, false );
+            }
+        }
+    }
+
+    global $wpdb;
+    $wpdb->update(
+        $wpdb->posts,
+        [ 'post_excerpt' => '' ],
+        [ 'ID' => $post->ID ],
+        [ '%s' ],
+        [ '%d' ]
+    );
+    clean_post_cache( $post->ID );
+}, 20 );
 
 /**
  * 3. Metabox nativo y seguro en wp-admin para editar precios, horarios, galería e inclusiones
