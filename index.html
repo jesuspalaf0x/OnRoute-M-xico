@@ -196,7 +196,17 @@
     ::-webkit-scrollbar { width: 10px; height: 10px; }
     ::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.15); border-radius: 5px; }
     ::-webkit-scrollbar-thumb:hover { background: rgba(0,0,0,0.25); }
+    .is-subpage .ssr-home-only { display: none !important; }
   </style>
+  <script>
+    (function() {
+      var p = window.location.pathname;
+      var q = window.location.search;
+      if ((p && p !== '/' && p !== '/index.html') || (q && (q.indexOf('tour=') !== -1 || q.indexOf('p=') !== -1 || q.indexOf('v=') !== -1))) {
+        document.documentElement.classList.add('is-subpage');
+      }
+    })();
+  </script>
   <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
   <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
   <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
@@ -222,59 +232,166 @@
 </head>
 <body>
   <div id="root">
-    <!-- Contenido semántico inicial (reemplazado automáticamente al montar React) -->
-    <header style="max-width:1200px;margin:0 auto;padding:24px 32px;display:flex;justify-content:space-between;align-items:center;">
-      <strong>OnRoute México · Travel &amp; Experiences</strong>
-      <nav aria-label="Navegación principal" style="display:flex;gap:18px;font-size:14px;">
-        <a href="/">Inicio</a>
-        <a href="/tours">Tours y Actividades</a>
-        <a href="/guia-traslados-riviera-maya.html">Guía de Tarifas y Rutas</a>
-        <a href="/about">Nosotros</a>
-        <a href="/blog">Blog</a>
-        <a href="/contact">Contacto</a>
+    <!-- App Shell idéntico al Hero real: cero pantallazo antes de montar React y 100% legible por bots -->
+    <div style="width:100%;min-height:100vh;background:#f4f5f2;color:#0a0a0a;font-family:'Inter',sans-serif;">
+      <div class="resp-header-top" style="background:#0a1f12;color:#fff;padding:7px 32px;font-size:11px;display:flex;justify-content:space-between;align-items:center;">
+        <div style="display:flex;gap:20px;">
+          <span>+52 (984) 106 8542</span>
+          <span>hola@onroutemx.com</span>
+          <span style="color:#1FA84A;">Cancelación gratis 24h antes</span>
+        </div>
+        <div style="display:flex;gap:16px;align-items:center;">
+          <span>ES / EN</span>
+        </div>
+      </div>
+
+      <nav class="resp-nav" style="position:sticky;top:0;z-index:20;padding:14px 40px;display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.97);border-bottom:1px solid rgba(10,10,10,0.08);">
+        <a href="/" style="display:flex;align-items:center;">
+          <img src="/uploads/Marca%20OnRoute/marca_onroute_a_color.png" alt="OnRoute" style="height:39.2px;object-fit:contain;display:block;">
+        </a>
+        <div class="hide-on-mobile" style="display:flex;gap:22px;font-size:13px;font-weight:500;color:rgba(10,10,10,0.75);">
+          <a href="/">Inicio</a>
+          <a href="/tours">Tours y Actividades</a>
+          <a href="/about">Nosotros</a>
+          <a href="/blog">Blog</a>
+          <a href="/contact">Contacto</a>
+        </div>
+        <div class="hide-on-mobile" style="display:flex;align-items:center;">
+          <a href="/contact" style="padding:8px 14px;border-radius:8px;background:#1FA84A;color:#fff;font-size:12px;font-weight:700;">Cotizar traslado</a>
+        </div>
       </nav>
-    </header>
-    <main style="max-width:1200px;margin:0 auto;padding:16px 32px 64px;line-height:1.6;">
-      <section>
-        <h1>Tu aventura comienza en el camino: Traslados Privados y Tours en Tulum y la Riviera Maya</h1>
-        <p>OnRoute México es una empresa familiar local en Tulum operando desde 2018. Ofrecemos traslados privados puerta a puerta con tarifa fija, taxi turístico por horas y tours personalizados desde el Aeropuerto Internacional de Tulum (TQO) y el Aeropuerto Internacional de Cancún (CUN) hacia cualquier destino del Caribe mexicano y Yucatán.</p>
-        <ul>
-          <li><strong>Vuelo monitoreado sin costo:</strong> si tu vuelo se retrasa, tu conductor ajusta la recogida sin cargos adicionales.</li>
-          <li><strong>Tarifa fija transparente:</strong> el precio cotizado es el precio final, sin cargos ocultos.</li>
-          <li><strong>Conductores locales bilingües (ES/EN):</strong> atención directa 24/7 por WhatsApp (+52 984 106 8542), sin chatbots.</li>
-          <li><strong>Cancelación gratuita:</strong> hasta 24 horas antes del servicio.</li>
-        </ul>
-      </section>
-      <section>
-        <h2>Tarifas base de traslados privados desde aeropuertos (1 a 4 pasajeros, solo ida)</h2>
-        <p>Consulta la tabla completa de zonas, tiempos y tarifas en nuestra <a href="/guia-traslados-riviera-maya.html">Guía completa de tarifas y traslados en la Riviera Maya</a>.</p>
-        <ul>
-          <li><strong>Aeropuerto de Tulum (TQO) a Tulum Centro:</strong> $900 MXN (aprox. 55 min)</li>
-          <li><strong>Aeropuerto de Tulum (TQO) a Zona Hotelera de Tulum:</strong> desde $890 a $935 MXN (aprox. 1h 15m – 1h 25m)</li>
-          <li><strong>Aeropuerto de Tulum (TQO) a Playa del Carmen Centro:</strong> $2,510 MXN (aprox. 1h 45m)</li>
-          <li><strong>Aeropuerto de Cancún (CUN) a Tulum Centro:</strong> $2,500 MXN (aprox. 1h 45m)</li>
-          <li><strong>Aeropuerto de Cancún (CUN) a Playa del Carmen Centro:</strong> $850 MXN (aprox. 55 min)</li>
-          <li><strong>Aeropuerto de Cancún (CUN) a Zona Hotelera de Cancún:</strong> $270 MXN (aprox. 25 min)</li>
-          <li><strong>Aeropuerto de Cancún (CUN) a Puerto Morelos:</strong> $240 MXN (aprox. 25 min)</li>
-        </ul>
-      </section>
-      <section>
-        <h2>Servicios y destinos en Quintana Roo y Yucatán</h2>
-        <p>Cubrimos Tulum, Cancún, Playa del Carmen, Puerto Morelos, Akumal, Cobá, Chichén Itzá, Isla Holbox (Chiquilá), Laguna de Bacalar, Valladolid y Mérida, con sedanes privados, vans y Sprinters para grupos y bodas de hasta 16 pasajeros.</p>
-      </section>
-      <section>
-        <h2>Preguntas frecuentes sobre OnRoute México</h2>
-        <h3>¿Qué pasa si mi vuelo se retrasa?</h3>
-        <p>Monitoreamos tu vuelo en tiempo real y ajustamos tu recogida sin cargos extra.</p>
-        <h3>¿Puedo cancelar mi reserva?</h3>
-        <p>Sí, la cancelación es gratuita hasta 24 horas antes del inicio del servicio.</p>
-        <h3>¿Aceptan tarjeta de crédito?</h3>
-        <p>Sí, aceptamos Visa, Mastercard, American Express y PayPal.</p>
-        <h3>¿Cómo contacto a OnRoute México?</h3>
-        <p>WhatsApp 24/7: +52 984 106 8542 · Teléfono: +52 (984) 115 6844 · Email: hola@onroutemx.com · Oficina: Av. Satélite entre Calles Okoot y Tun-kul 63, 21, Tulum, Quintana Roo, México.</p>
-      </section>
-    </main>
+
+      <main class="ssr-home-only">
+        <section class="section-pad" style="padding:32px 40px 40px;">
+          <div class="resp-split" style="display:grid;grid-template-columns:minmax(0,1fr) clamp(380px,36%,500px);gap:28px;align-items:stretch;">
+            <div class="hero-img" style="position:relative;border-radius:16px;overflow:hidden;min-height:520px;min-width:0;background:#0a1f12;">
+              <img src="/uploads/Imagenes%20para%20sitio/tour-bicicleta-tulum-riviera-maya-zona-hotelera.jpg" alt="Traslados privados y tours en Tulum y la Riviera Maya" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;">
+              <div style="position:absolute;inset:0;background:linear-gradient(160deg,rgba(10,31,18,0.55) 0%,rgba(10,31,18,0.25) 50%,rgba(10,31,18,0.75) 100%);"></div>
+              <div style="position:absolute;inset:0;padding:32px;display:flex;flex-direction:column;justify-content:space-between;color:#fff;">
+                <div>
+                  <div style="display:inline-flex;align-items:center;gap:8px;background:rgba(255,255,255,0.15);backdrop-filter:blur(8px);padding:5px 12px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:0.8px;border:1px solid rgba(255,255,255,0.2);">
+                    <span style="width:5px;height:5px;border-radius:50%;background:#1FA84A;"></span>
+                    Riviera Maya · Yucatán
+                  </div>
+                  <h1 class="title-h1" style="font-size:58px;line-height:1;letter-spacing:-1.8px;margin:18px 0 0 0;font-family:'Archivo',sans-serif;font-weight:800;text-wrap:balance;">
+                    Tu aventura comienza <span style="color:#7dd87e;">en el camino</span>.
+                  </h1>
+                  <p style="font-size:14px;line-height:1.55;color:rgba(255,255,255,0.85);max-width:420px;margin-top:16px;">
+                    Traslados privados, taxi turístico y experiencias todo incluido desde aeropuertos de Cancún y Tulum hacia cualquier destino del Caribe mexicano.
+                  </p>
+                </div>
+                <div class="resp-grid-2" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;">
+                  <div style="background:rgba(255,255,255,0.1);backdrop-filter:blur(8px);border-radius:8px;padding:10px 12px;border:1px solid rgba(255,255,255,0.15);">
+                    <div style="font-size:22px;font-weight:800;font-family:'Archivo',sans-serif;letter-spacing:-0.6px;">12K+</div>
+                    <div style="font-size:10px;opacity:0.8;margin-top:2px;">Traslados</div>
+                  </div>
+                  <div style="background:rgba(255,255,255,0.1);backdrop-filter:blur(8px);border-radius:8px;padding:10px 12px;border:1px solid rgba(255,255,255,0.15);">
+                    <div style="font-size:22px;font-weight:800;font-family:'Archivo',sans-serif;letter-spacing:-0.6px;">48</div>
+                    <div style="font-size:10px;opacity:0.8;margin-top:2px;">Destinos</div>
+                  </div>
+                  <div style="background:rgba(255,255,255,0.1);backdrop-filter:blur(8px);border-radius:8px;padding:10px 12px;border:1px solid rgba(255,255,255,0.15);">
+                    <div style="font-size:22px;font-weight:800;font-family:'Archivo',sans-serif;letter-spacing:-0.6px;">4.9</div>
+                    <div style="font-size:10px;opacity:0.8;margin-top:2px;">Rating</div>
+                  </div>
+                  <div style="background:rgba(255,255,255,0.1);backdrop-filter:blur(8px);border-radius:8px;padding:10px 12px;border:1px solid rgba(255,255,255,0.15);">
+                    <div style="font-size:22px;font-weight:800;font-family:'Archivo',sans-serif;letter-spacing:-0.6px;">24/7</div>
+                    <div style="font-size:10px;opacity:0.8;margin-top:2px;">Soporte</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:stretch;min-width:0;">
+              <div style="background:#fff;border-radius:20px;box-shadow:0 4px 40px rgba(0,0,0,0.10);padding:28px;width:100%;min-width:0;display:flex;flex-direction:column;">
+                <div style="display:grid;grid-template-columns:repeat(3,1fr);background:rgba(10,10,10,0.05);border-radius:12px;padding:4px;margin-bottom:20px;gap:4px;">
+                  <div style="border-radius:9px;padding:9px 4px;font-weight:700;font-size:13px;background:#fff;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,0.12);">Traslado</div>
+                  <div style="border-radius:9px;padding:9px 4px;font-weight:700;font-size:13px;text-align:center;">Tour</div>
+                  <div style="border-radius:9px;padding:9px 4px;font-weight:700;font-size:13px;text-align:center;">Paquete</div>
+                </div>
+                <div style="margin-bottom:14px;">
+                  <div style="font-size:10px;font-weight:700;letter-spacing:1.2px;color:rgba(10,10,10,0.45);text-transform:uppercase;margin-bottom:6px;">DESDE</div>
+                  <div style="padding:11px 14px;border-radius:10px;border:1.5px solid rgba(10,10,10,0.1);font-size:14px;color:rgba(10,10,10,0.4);">Hotel, Airbnb, Aeropuerto…</div>
+                </div>
+                <div style="margin-bottom:14px;">
+                  <div style="font-size:10px;font-weight:700;letter-spacing:1.2px;color:rgba(10,10,10,0.45);text-transform:uppercase;margin-bottom:6px;">HACIA</div>
+                  <div style="padding:11px 14px;border-radius:10px;border:1.5px solid rgba(10,10,10,0.1);font-size:14px;color:rgba(10,10,10,0.4);">Hotel en Tulum, Playa del Carmen…</div>
+                </div>
+                <div class="resp-grid-2" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
+                  <div>
+                    <div style="font-size:10px;font-weight:700;letter-spacing:1.2px;color:rgba(10,10,10,0.45);text-transform:uppercase;margin-bottom:6px;">FECHA</div>
+                    <div style="padding:11px 14px;border-radius:10px;border:1.5px solid rgba(10,10,10,0.1);font-size:14px;color:rgba(10,10,10,0.45);">dd/mm/aaaa</div>
+                  </div>
+                  <div>
+                    <div style="font-size:10px;font-weight:700;letter-spacing:1.2px;color:rgba(10,10,10,0.45);text-transform:uppercase;margin-bottom:6px;">PASAJEROS</div>
+                    <div style="padding:11px 14px;border-radius:10px;border:1.5px solid rgba(10,10,10,0.1);font-size:14px;">2</div>
+                  </div>
+                </div>
+                <div style="margin-top:auto;padding-top:6px;">
+                  <div style="width:100%;background:#0a1f12;color:#fff;border-radius:12px;padding:15px 0;font-weight:700;font-size:16px;font-family:'Archivo',sans-serif;text-align:center;">Cotizar ahora →</div>
+                  <div style="margin-top:14px;padding:10px 14px;background:rgba(31,168,74,0.07);border-radius:10px;font-size:12px;">
+                    <strong style="color:#1FA84A;">Mejor precio garantizado.</strong>
+                    <span style="color:rgba(10,10,10,0.6);"> Si lo encuentras más barato, te igualamos la tarifa.</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section-pad" style="padding:20px 40px 40px;">
+          <div style="background:#fff;border-radius:14px;padding:24px;border:1px solid rgba(10,10,10,0.06);">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
+              <div>
+                <div style="font-size:10px;font-weight:700;letter-spacing:1.5px;color:#1FA84A;text-transform:uppercase;">Rutas populares</div>
+                <h2 style="font-size:20px;font-weight:700;margin:4px 0 0 0;letter-spacing:-0.4px;font-family:'Archivo',sans-serif;">Tarifas fijas desde aeropuertos</h2>
+              </div>
+              <a href="/guia-traslados-riviera-maya.html" style="padding:8px 14px;border-radius:999px;border:1px solid rgba(10,10,10,0.15);background:#fff;color:#0a0a0a;font-size:11px;font-weight:600;">Ver todas las rutas →</a>
+            </div>
+            <div class="resp-scroll-cards" style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;">
+              <div style="padding:14px;border:1px solid rgba(10,10,10,0.06);border-radius:10px;">
+                <div style="font-size:13px;font-weight:700;font-family:'Archivo',sans-serif;margin-bottom:4px;">CUN → Tulum Centro</div>
+                <div style="font-size:10px;color:rgba(10,10,10,0.55);margin-bottom:10px;">1h 45m · Privado · 1-4 pax</div>
+                <div style="display:flex;justify-content:space-between;align-items:baseline;padding-top:10px;border-top:1px dashed rgba(10,10,10,0.08);">
+                  <span style="font-size:9px;color:rgba(10,10,10,0.5);font-weight:600;text-transform:uppercase;">Desde</span>
+                  <span style="font-size:18px;font-weight:800;font-family:'Archivo',sans-serif;">$125.00 <span style="font-size:10px;font-weight:500;color:rgba(10,10,10,0.5);">USD</span></span>
+                </div>
+              </div>
+              <div style="padding:14px;border:1px solid rgba(10,10,10,0.06);border-radius:10px;">
+                <div style="font-size:13px;font-weight:700;font-family:'Archivo',sans-serif;margin-bottom:4px;">TQO → Tulum Centro</div>
+                <div style="font-size:10px;color:rgba(10,10,10,0.55);margin-bottom:10px;">0h 55m · Privado · 1-4 pax</div>
+                <div style="display:flex;justify-content:space-between;align-items:baseline;padding-top:10px;border-top:1px dashed rgba(10,10,10,0.08);">
+                  <span style="font-size:9px;color:rgba(10,10,10,0.5);font-weight:600;text-transform:uppercase;">Desde</span>
+                  <span style="font-size:18px;font-weight:800;font-family:'Archivo',sans-serif;">$62.00 <span style="font-size:10px;font-weight:500;color:rgba(10,10,10,0.5);">USD</span></span>
+                </div>
+              </div>
+              <div style="padding:14px;border:1px solid rgba(10,10,10,0.06);border-radius:10px;">
+                <div style="font-size:13px;font-weight:700;font-family:'Archivo',sans-serif;margin-bottom:4px;">TQO → Playa del Carmen</div>
+                <div style="font-size:10px;color:rgba(10,10,10,0.55);margin-bottom:10px;">1h 45m · Privado · 1-4 pax</div>
+                <div style="display:flex;justify-content:space-between;align-items:baseline;padding-top:10px;border-top:1px dashed rgba(10,10,10,0.08);">
+                  <span style="font-size:9px;color:rgba(10,10,10,0.5);font-weight:600;text-transform:uppercase;">Desde</span>
+                  <span style="font-size:18px;font-weight:800;font-family:'Archivo',sans-serif;">$120.00 <span style="font-size:10px;font-weight:500;color:rgba(10,10,10,0.5);">USD</span></span>
+                </div>
+              </div>
+              <div style="padding:14px;border:1px solid rgba(10,10,10,0.06);border-radius:10px;">
+                <div style="font-size:13px;font-weight:700;font-family:'Archivo',sans-serif;margin-bottom:4px;">TQO → Zona Hotelera Tulum</div>
+                <div style="font-size:10px;color:rgba(10,10,10,0.55);margin-bottom:10px;">1h 25m · Privado · 1-4 pax</div>
+                <div style="display:flex;justify-content:space-between;align-items:baseline;padding-top:10px;border-top:1px dashed rgba(10,10,10,0.08);">
+                  <span style="font-size:9px;color:rgba(10,10,10,0.5);font-weight:600;text-transform:uppercase;">Desde</span>
+                  <span style="font-size:18px;font-weight:800;font-family:'Archivo',sans-serif;">$100.00 <span style="font-size:10px;font-weight:500;color:rgba(10,10,10,0.5);">USD</span></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
   </div>
+  <noscript>
+    <section style="max-width:1120px;margin:0 auto;padding:24px 32px;">
+      <h2>OnRoute México · Traslados Privados y Tours en la Riviera Maya</h2>
+      <p>Empresa familiar local en Tulum desde 2018. Consulta nuestra <a href="/guia-traslados-riviera-maya.html">Guía completa de tarifas y traslados privados desde TQO y CUN</a> o escríbenos por WhatsApp 24/7 al +52 984 106 8542.</p>
+    </section>
+  </noscript>
   <script src="/shared/price-matrix.js"></script>
   <script type="text/babel" src="/shared/data.jsx?v=23"></script>
   <script type="text/babel" src="/shared/components.jsx?v=23"></script>
