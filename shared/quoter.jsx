@@ -279,8 +279,9 @@ const SmartQuoter = ({ lang }) => {
     <div style={{
       background: '#fff', borderRadius: 20,
       boxShadow: '0 4px 40px rgba(0,0,0,0.10)',
-      padding: 24, width: '100%', maxWidth: 480,
+      padding: 28, width: '100%', minWidth: 0,
       fontFamily: 'Inter, sans-serif',
+      display: 'flex', flexDirection: 'column',
     }}>
       {/* Tabs */}
       <div style={{
@@ -306,8 +307,8 @@ const SmartQuoter = ({ lang }) => {
 
       {/* Tour / Paquete → WhatsApp directo */}
       {tab !== 'traslado' && (
-        <div style={{ textAlign: 'center', padding: '20px 0 8px' }}>
-          <p style={{ color: 'rgba(10,10,10,0.6)', fontSize: 13, marginBottom: 16, lineHeight: 1.55 }}>
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', textAlign: 'center', padding: '24px 12px' }}>
+          <p style={{ color: 'rgba(10,10,10,0.6)', fontSize: 14, marginBottom: 18, lineHeight: 1.55, maxWidth: 320 }}>
             {t.waSub}
           </p>
           <a href={`https://wa.me/${WA}`} target="_blank" rel="noreferrer" style={{
@@ -486,30 +487,32 @@ const SmartQuoter = ({ lang }) => {
           </div>
         )}
 
-        {/* CTA */}
-        <button onClick={handleQuote} disabled={loading} style={{
-          width: '100%', background: loading ? 'rgba(10,10,10,0.35)' : dark,
-          color: '#fff', border: 'none', borderRadius: 12,
-          padding: '15px 0', fontWeight: 700, fontSize: 16,
-          cursor: loading ? 'not-allowed' : 'pointer',
-          fontFamily: 'Archivo, sans-serif', letterSpacing: 0.3,
-          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-          transition: 'background .2s',
-        }}>
-          {loading ? t.loading : <>{t.cta} <window.Icon name="arrowRight" size={16} stroke={2.2} /></>}
-        </button>
+        {/* CTA + Badge anclados al fondo para equilibrar altura con el hero */}
+        <div style={{ marginTop: 'auto', paddingTop: 6 }}>
+          <button onClick={handleQuote} disabled={loading} style={{
+            width: '100%', background: loading ? 'rgba(10,10,10,0.35)' : dark,
+            color: '#fff', border: 'none', borderRadius: 12,
+            padding: '15px 0', fontWeight: 700, fontSize: 16,
+            cursor: loading ? 'not-allowed' : 'pointer',
+            fontFamily: 'Archivo, sans-serif', letterSpacing: 0.3,
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+            transition: 'background .2s',
+          }}>
+            {loading ? t.loading : <>{t.cta} <window.Icon name="arrowRight" size={16} stroke={2.2} /></>}
+          </button>
 
-        {/* Badge */}
-        <div style={{
-          marginTop: 14, padding: '10px 14px',
-          background: 'rgba(31,168,74,0.07)', borderRadius: 10,
-          display: 'flex', alignItems: 'center', gap: 10, fontSize: 12,
-        }}>
-          <window.Icon name="shield" size={16} stroke={2} style={{ color: accent, flexShrink: 0 }} />
-          <span>
-            <strong style={{ color: accent }}>{t.badge[0]}</strong>{' '}
-            <span style={{ color: 'rgba(10,10,10,0.6)' }}>{t.badge[1]}</span>
-          </span>
+          {/* Badge */}
+          <div style={{
+            marginTop: 14, padding: '10px 14px',
+            background: 'rgba(31,168,74,0.07)', borderRadius: 10,
+            display: 'flex', alignItems: 'center', gap: 10, fontSize: 12,
+          }}>
+            <window.Icon name="shield" size={16} stroke={2} style={{ color: accent, flexShrink: 0 }} />
+            <span>
+              <strong style={{ color: accent }}>{t.badge[0]}</strong>{' '}
+              <span style={{ color: 'rgba(10,10,10,0.6)' }}>{t.badge[1]}</span>
+            </span>
+          </div>
         </div>
       </>)}
     </div>

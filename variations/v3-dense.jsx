@@ -115,9 +115,9 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
 
       {/* HERO — split, cotizador tabbed + datos flanqueando */}
       <section data-sec="cotizar" className="section-pad" style={{ padding: '32px 40px 40px' }}>
-        <div className="resp-split" style={{ display: 'grid', gridTemplateColumns: '1.1fr 0.9fr', gap: 28, alignItems: 'stretch' }}>
+        <div className="resp-split" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) clamp(380px, 36%, 500px)', gap: 28, alignItems: 'stretch' }}>
           {/* Lado izquierdo: imagen con datos overlay */}
-          <div className="hero-img" style={{ position: 'relative', borderRadius: 16, overflow: 'hidden', minHeight: 520 }}>
+          <div className="hero-img" style={{ position: 'relative', borderRadius: 16, overflow: 'hidden', minHeight: 520, minWidth: 0 }}>
             <window.ImagePlaceholder paletteKey="/uploads/Imagenes para sitio/tour-bicicleta-tulum-riviera-maya-zona-hotelera.jpg" label="" aspect="4/3" rounded={16} showLabel={false} style={{ height: '100%', aspectRatio: 'auto' }}/>
             <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(160deg, rgba(10,31,18,0.55) 0%, rgba(10,31,18,0.25) 50%, rgba(10,31,18,0.75) 100%)' }}/>
             <div style={{ position: 'absolute', inset: 0, padding: 32, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', color: '#fff' }}>
@@ -151,7 +151,7 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
           </div>
 
           {/* Lado derecho: SmartQuoter inteligente */}
-          <div style={{ display: 'flex', alignItems: 'stretch' }}>
+          <div style={{ display: 'flex', alignItems: 'stretch', minWidth: 0 }}>
             <window.SmartQuoter lang={lang} />
           </div>
         </div>
@@ -165,7 +165,7 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
               <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1.5, color: accent, textTransform: 'uppercase' }}>{lang === 'es' ? 'Rutas populares' : 'Popular routes'}</div>
               <h3 style={{ fontSize: 20, fontWeight: 700, margin: '4px 0 0 0', letterSpacing: -0.4, fontFamily: 'Archivo, sans-serif' }}>{lang === 'es' ? 'Tarifas fijas desde aeropuertos' : 'Flat rates from airports'}</h3>
             </div>
-            <button style={ghostBtn3}>{lang === 'es' ? 'Ver todas las rutas' : 'See all routes'} <window.Icon name="arrowRight" size={12} stroke={2.2}/></button>
+            <a href="/guia-traslados-riviera-maya.html" style={{ ...ghostBtn3, textDecoration: 'none' }}>{lang === 'es' ? 'Ver todas las rutas' : 'See all routes'} <window.Icon name="arrowRight" size={12} stroke={2.2}/></a>
           </div>
           <div className="resp-scroll-cards" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
             {[
@@ -453,7 +453,10 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
         </div>
         <div className="resp-stack-col" style={{ borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>{t.footer.rights}</div>
-          <div style={{ display: 'flex', gap: 16 }}>{t.footer.links.map((l, i) => <a key={i} onClick={() => navigate(l.page)} style={{ color: 'inherit', cursor: 'pointer' }}>{l.label}</a>)}</div>
+          <div style={{ display: 'flex', gap: 16 }}>
+            <a href="/guia-traslados-riviera-maya.html" style={{ color: 'inherit', cursor: 'pointer' }}>{lang === 'es' ? 'Guía de Tarifas' : 'Rates Guide'}</a>
+            {t.footer.links.map((l, i) => <a key={i} onClick={() => navigate(l.page)} style={{ color: 'inherit', cursor: 'pointer' }}>{l.label}</a>)}
+          </div>
         </div>
       </footer>
 

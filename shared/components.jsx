@@ -112,7 +112,7 @@ const WhatsappFAB = ({ bottom = 24, right = 24, label }) => {
       )}
       <button
         onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-        onClick={(e) => { e.preventDefault(); alert('Abriendo WhatsApp: +52 998 000 0000'); }}
+        onClick={(e) => { e.preventDefault(); window.open('https://wa.me/529841068542?text=' + encodeURIComponent('Hola OnRoute! Me gustaría cotizar un traslado o tour.'), '_blank', 'noopener,noreferrer'); }}
         style={{
           width: 56, height: 56, borderRadius: '50%', border: 'none', cursor: 'pointer',
           background: '#25D366', color: '#fff',
