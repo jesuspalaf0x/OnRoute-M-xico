@@ -91,6 +91,13 @@ const Icon = ({ name, size = 20, color = 'currentColor', stroke = 1.6 }) => {
     instagram: 'M16 3H8a5 5 0 00-5 5v8a5 5 0 005 5h8a5 5 0 005-5V8a5 5 0 00-5-5zM12 8a4 4 0 110 8 4 4 0 010-8zM17.5 6.5h.01',
     facebook: 'M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3V2z',
   };
+  if (name === 'whatsapp') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill={color} stroke="none" aria-hidden="true">
+        <path fillRule="evenodd" clipRule="evenodd" d={paths.whatsapp} />
+      </svg>
+    );
+  }
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round">
       <path d={paths[name]} />
@@ -98,21 +105,34 @@ const Icon = ({ name, size = 20, color = 'currentColor', stroke = 1.6 }) => {
   );
 };
 
-// WhatsApp flotante
+// WhatsApp flotante fijo en viewport
 const WhatsappFAB = ({ bottom = 24, right = 24, label }) => {
   const [hover, setHover] = React.useState(false);
+  const openWhatsApp = (e) => {
+    e.preventDefault();
+    window.open('https://wa.me/529841068542?text=' + encodeURIComponent('Hola OnRoute! Me gustaría cotizar un traslado o tour.'), '_blank', 'noopener,noreferrer');
+  };
   return (
-    <div style={{ position: 'absolute', bottom, right, zIndex: 50, display: 'flex', alignItems: 'center', gap: 12 }}>
+    <div style={{ position: 'fixed', bottom, right, zIndex: 999, display: 'flex', alignItems: 'center', gap: 12 }}>
       {label && (
-        <div style={{
-          background: '#fff', padding: '8px 14px', borderRadius: 999, fontSize: 12, fontWeight: 600, color: '#0a0a0a',
-          boxShadow: '0 4px 20px rgba(0,0,0,0.12)', opacity: hover ? 1 : 0.95, transition: 'all .2s',
-          whiteSpace: 'nowrap',
-        }}>{label}</div>
+        <button
+          type="button"
+          onClick={openWhatsApp}
+          onMouseEnter={() => setHover(true)}
+          onMouseLeave={() => setHover(false)}
+          style={{
+            background: '#fff', padding: '8px 14px', borderRadius: 999, fontSize: 12, fontWeight: 600, color: '#0a0a0a',
+            border: 'none', cursor: 'pointer',
+            boxShadow: '0 4px 20px rgba(0,0,0,0.12)', opacity: hover ? 1 : 0.95, transition: 'all .2s',
+            whiteSpace: 'nowrap',
+          }}
+        >{label}</button>
       )}
       <button
+        type="button"
+        aria-label={label || 'WhatsApp'}
         onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-        onClick={(e) => { e.preventDefault(); window.open('https://wa.me/529841068542?text=' + encodeURIComponent('Hola OnRoute! Me gustaría cotizar un traslado o tour.'), '_blank', 'noopener,noreferrer'); }}
+        onClick={openWhatsApp}
         style={{
           width: 56, height: 56, borderRadius: '50%', border: 'none', cursor: 'pointer',
           background: '#25D366', color: '#fff',
@@ -122,7 +142,7 @@ const WhatsappFAB = ({ bottom = 24, right = 24, label }) => {
           transition: 'all .2s cubic-bezier(.2,.7,.3,1)',
         }}
       >
-        <Icon name="whatsapp" size={28} />
+        <Icon name="whatsapp" size={30} />
       </button>
     </div>
   );

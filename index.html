@@ -394,7 +394,7 @@
   </noscript>
   <script src="/shared/price-matrix.js"></script>
   <script type="text/babel" src="/shared/data.jsx?v=24"></script>
-  <script type="text/babel" src="/shared/components.jsx?v=24"></script>
+  <script type="text/babel" src="/shared/components.jsx?v=25"></script>
   <script type="text/babel" src="/shared/quoter.jsx?v=24"></script>
   <script type="text/babel" src="/variations/v3-dense.jsx?v=24"></script>
   <script type="text/babel" src="/pages/shared-pages.jsx?v=25"></script>
@@ -503,6 +503,7 @@
               <window.Header lang={lang} setLang={setLang} page={page} setPage={setPage}/>
               {content}
               <window.Footer lang={lang} setPage={setPage}/>
+              <window.WhatsappFAB label={lang === 'es' ? 'Cotiza ahora' : 'Quote now'} />
             </>
           )}
         </>
