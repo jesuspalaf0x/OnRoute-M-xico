@@ -9,18 +9,119 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
   const scrollRef = React.useRef(null);
   const [activeTab, setActiveTab] = React.useState('traslado');
   const [menuOpen, setMenuOpen] = React.useState(false);
-  const [routesPaused, setRoutesPaused] = React.useState(false);
+  const marqueeRef = React.useRef(null);
+  const marqueeState = React.useRef({
+    pos: 0,
+    isHovered: false,
+    isFocused: false,
+    isTouching: false,
+    isDragging: false,
+    dragMoved: false,
+    startX: 0,
+    startScrollLeft: 0,
+    resumeAt: 0,
+    initialized: false,
+  });
 
   const popularRoutes = [
-    { from: 'TQO', to: 'Tulum Centro',               dur: '50 – 55 min',     mxn: '$900',            usd: '~$53 USD' },
-    { from: 'TQO', to: 'Colonia La Veleta / Palmas', dur: '45 – 50 min',     mxn: '$860 – $865',     usd: '~$51 USD' },
-    { from: 'TQO', to: 'Zona Hotelera de Tulum',     dur: '1h 10m – 1h 25m', mxn: '$1,100 – $1,330', usd: '~$65 – $78 USD' },
-    { from: 'TQO', to: 'Laguna de Bacalar',          dur: '2h 40m',          mxn: '$3,500',          usd: '~$206 USD' },
-    { from: 'TQO', to: 'Valladolid, Yucatán',        dur: '1h 55m',          mxn: '$2,510',          usd: '~$148 USD' },
-    { from: 'TQO', to: 'Mérida, Yucatán',            dur: '3h 40m',          mxn: '$3,500',          usd: '~$206 USD' },
-    { from: 'CUN', to: 'Tulum Centro',               dur: '1h 45m',          mxn: '$2,250',          usd: '~$132 USD' },
-    { from: 'CUN', to: 'Zona Hotelera de Tulum',     dur: '1h 55m – 2h 15m', mxn: '$2,575 – $2,865', usd: '~$151 – $169 USD' },
+    { from: 'TQO', to: 'Tulum Centro',               dur: '50 – 55 min',     mxn: '$900',            usd: '~$53 USD',        waEs: '$900.00 pesos ($53.00 USD)',               waEn: '$900.00 MXN ($53.00 USD)' },
+    { from: 'TQO', to: 'Colonia La Veleta / Palmas', dur: '45 – 50 min',     mxn: '$860 – $865',     usd: '~$51 USD',        waEs: '$860.00 – $865.00 pesos ($51.00 USD)',     waEn: '$860.00 – $865.00 MXN ($51.00 USD)' },
+    { from: 'TQO', to: 'Zona Hotelera de Tulum',     dur: '1h 10m – 1h 25m', mxn: '$1,100 – $1,330', usd: '~$65 – $78 USD',  waEs: '$1,100.00 – $1,330.00 pesos ($65.00 – $78.00 USD)', waEn: '$1,100.00 – $1,330.00 MXN ($65.00 – $78.00 USD)' },
+    { from: 'TQO', to: 'Laguna de Bacalar',          dur: '2h 40m',          mxn: '$3,500',          usd: '~$206 USD',       waEs: '$3,500.00 pesos ($206.00 USD)',            waEn: '$3,500.00 MXN ($206.00 USD)' },
+    { from: 'TQO', to: 'Valladolid, Yucatán',        dur: '1h 55m',          mxn: '$2,510',          usd: '~$148 USD',       waEs: '$2,510.00 pesos ($148.00 USD)',            waEn: '$2,510.00 MXN ($148.00 USD)' },
+    { from: 'TQO', to: 'Mérida, Yucatán',            dur: '3h 40m',          mxn: '$3,500',          usd: '~$206 USD',       waEs: '$3,500.00 pesos ($206.00 USD)',            waEn: '$3,500.00 MXN ($206.00 USD)' },
+    { from: 'CUN', to: 'Tulum Centro',               dur: '1h 45m',          mxn: '$2,250',          usd: '~$132 USD',       waEs: '$2,250.00 pesos ($132.00 USD)',            waEn: '$2,250.00 MXN ($132.00 USD)' },
+    { from: 'CUN', to: 'Zona Hotelera de Tulum',     dur: '1h 55m – 2h 15m', mxn: '$2,575 – $2,865', usd: '~$151 – $169 USD', waEs: '$2,575.00 – $2,865.00 pesos ($151.00 – $169.00 USD)', waEn: '$2,575.00 – $2,865.00 MXN ($151.00 – $169.00 USD)' },
   ];
+
+  const buildRouteWhatsAppUrl = (r) => {
+    const msg = lang === 'es'
+      ? `Hola, me interesa reservar este viaje\n${r.from} -> ${r.to}\n${r.waEs}\nNúmero de personas:\nFecha:\nHora:`
+      : `Hi, I'm interested in booking this trip\n${r.from} -> ${r.to}\n${r.waEn}\nNumber of passengers:\nDate:\nTime:`;
+    return `https://wa.me/529841068542?text=${encodeURIComponent(msg)}`;
+  };
+
+  React.useEffect(() => {
+    const el = marqueeRef.current;
+    if (!el) return;
+    const s = marqueeState.current;
+    const mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    let prefersReduced = mq ? mq.matches : false;
+    const onMqChange = (e) => { prefersReduced = e.matches; };
+    if (mq && mq.addEventListener) mq.addEventListener('change', onMqChange);
+
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const tick = (now) => {
+      const half = el.scrollWidth / 2;
+      if (half > 0) {
+        if (!s.initialized) {
+          el.scrollLeft = half;
+          s.pos = half;
+          s.initialized = true;
+        }
+        const paused = prefersReduced || s.isHovered || s.isFocused || s.isTouching || s.isDragging || now < s.resumeAt;
+        if (!paused) {
+          const dt = Math.min((now - lastTime) / 1000, 0.08);
+          s.pos -= 52 * dt;
+          if (s.pos <= 2) {
+            s.pos += half;
+          } else if (s.pos >= el.scrollWidth - el.clientWidth - 2) {
+            s.pos -= half;
+          }
+          el.scrollLeft = s.pos;
+        } else {
+          s.pos = el.scrollLeft;
+        }
+      }
+      lastTime = now;
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const onMouseMove = (e) => {
+      if (!s.isDragging) return;
+      const dx = e.pageX - s.startX;
+      if (Math.abs(dx) > 6) {
+        if (!s.dragMoved) {
+          s.dragMoved = true;
+          el.classList.add('is-dragging');
+        }
+        let target = s.startScrollLeft - dx;
+        const half = el.scrollWidth / 2;
+        const maxScroll = el.scrollWidth - el.clientWidth;
+        if (half > 0) {
+          if (target <= 4) {
+            target += half;
+            s.startScrollLeft += half;
+          } else if (target >= maxScroll - 4) {
+            target -= half;
+            s.startScrollLeft -= half;
+          }
+        }
+        el.scrollLeft = target;
+        s.pos = el.scrollLeft;
+      }
+    };
+
+    const onMouseUp = () => {
+      if (!s.isDragging) return;
+      s.isDragging = false;
+      el.classList.remove('is-dragging');
+      s.resumeAt = performance.now() + 1200;
+    };
+
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    rafId = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      if (mq && mq.removeEventListener) mq.removeEventListener('change', onMqChange);
+    };
+  }, []);
 
   // Tours dinámicos desde WordPress (fallback a estáticos mientras carga)
   const { tours: wpTours, loading: toursLoading } = window.useWPTours ? window.useWPTours() : { tours: [], loading: false };
@@ -169,7 +270,7 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
         </div>
       </section>
 
-      {/* RUTAS POPULARES con tarifas — banda animada de izquierda a derecha */}
+      {/* RUTAS POPULARES con tarifas — banda interactiva deslizable de izquierda a derecha */}
       <section className="section-pad" style={{ padding: '20px 40px 40px' }}>
         <div style={{ background: '#fff', borderRadius: 16, padding: '26px 26px 22px', border: '1px solid rgba(10,10,10,0.06)', boxShadow: '0 4px 24px rgba(10,31,18,0.04)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 14 }}>
@@ -177,38 +278,80 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
               <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: accent, textTransform: 'uppercase' }}>{lang === 'es' ? 'Rutas populares' : 'Popular routes'}</div>
               <h2 style={{ fontSize: 24, fontWeight: 800, margin: '4px 0 0 0', letterSpacing: -0.5, fontFamily: 'Archivo, sans-serif' }}>{lang === 'es' ? 'Tarifas fijas desde aeropuertos' : 'Flat rates from airports'}</h2>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => setRoutesPaused(p => !p)}
-                style={{
-                  padding: '9px 14px', borderRadius: 999,
-                  border: '1px solid rgba(10,10,10,0.14)', background: '#fff',
-                  color: 'rgba(10,10,10,0.72)', fontSize: 12, fontWeight: 600,
-                  cursor: 'pointer', fontFamily: 'Inter, sans-serif',
-                }}
-              >
-                {routesPaused
-                  ? (lang === 'es' ? 'Reanudar' : 'Resume')
-                  : (lang === 'es' ? 'Pausar' : 'Pause')}
-              </button>
-              <a href="/guia-traslados-riviera-maya.html" className="routes-cta-green">
-                {lang === 'es' ? 'Ver todas las rutas' : 'See all routes'} <window.Icon name="arrowRight" size={15} stroke={2.4}/>
-              </a>
-            </div>
+            <a href="/guia-traslados-riviera-maya.html" className="routes-cta-green">
+              {lang === 'es' ? 'Ver todas las rutas' : 'See all routes'} <window.Icon name="arrowRight" size={15} stroke={2.4}/>
+            </a>
           </div>
 
-          <div className={`routes-marquee${routesPaused ? ' is-paused' : ''}`}>
+          <div
+            ref={marqueeRef}
+            className="routes-marquee"
+            onMouseEnter={() => { marqueeState.current.isHovered = true; }}
+            onMouseLeave={() => { marqueeState.current.isHovered = false; }}
+            onFocus={() => { marqueeState.current.isFocused = true; }}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) {
+                marqueeState.current.isFocused = false;
+              }
+            }}
+            onTouchStart={() => {
+              marqueeState.current.isTouching = true;
+              marqueeState.current.dragMoved = false;
+            }}
+            onTouchEnd={() => {
+              marqueeState.current.isTouching = false;
+              marqueeState.current.resumeAt = performance.now() + 1600;
+            }}
+            onTouchCancel={() => {
+              marqueeState.current.isTouching = false;
+              marqueeState.current.resumeAt = performance.now() + 1600;
+            }}
+            onMouseDown={(e) => {
+              if (e.button !== 0) return;
+              const el = marqueeRef.current;
+              if (!el) return;
+              marqueeState.current.isDragging = true;
+              marqueeState.current.dragMoved = false;
+              marqueeState.current.startX = e.pageX;
+              marqueeState.current.startScrollLeft = el.scrollLeft;
+            }}
+            onClickCapture={(e) => {
+              if (marqueeState.current.dragMoved) {
+                e.preventDefault();
+                e.stopPropagation();
+                marqueeState.current.dragMoved = false;
+              }
+            }}
+            onWheel={(e) => {
+              if (Math.abs(e.deltaX) > 2) {
+                marqueeState.current.resumeAt = performance.now() + 1500;
+              }
+            }}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              const s = marqueeState.current;
+              if (!s.initialized || s.isDragging) return;
+              const half = el.scrollWidth / 2;
+              const maxScroll = el.scrollWidth - el.clientWidth;
+              if (half > 0) {
+                if (el.scrollLeft <= 2) {
+                  el.scrollLeft += half;
+                } else if (el.scrollLeft >= maxScroll - 2) {
+                  el.scrollLeft -= half;
+                }
+              }
+              s.pos = el.scrollLeft;
+            }}
+          >
             <div className="routes-marquee-track">
               {[...popularRoutes, ...popularRoutes].map((r, i) => {
                 const isDup = i >= popularRoutes.length;
                 const isTQO = r.from === 'TQO';
+                const waHref = buildRouteWhatsAppUrl(r);
                 return (
-                  <a
+                  <article
                     key={i}
-                    href="/guia-traslados-riviera-maya.html"
                     aria-hidden={isDup ? 'true' : undefined}
-                    tabIndex={isDup ? -1 : undefined}
                     className="routes-marquee-card"
                   >
                     <div>
@@ -245,29 +388,42 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
                       </div>
                     </div>
 
-                    <div style={{ paddingTop: 12, borderTop: '1px dashed rgba(10,31,18,0.12)', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 10 }}>
-                      <span style={{ fontSize: 10, color: 'rgba(10,10,10,0.52)', fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase', paddingBottom: 4 }}>
-                        {t.booker.price}
-                      </span>
-                      <div style={{ textAlign: 'right' }}>
-                        <div style={{ fontSize: 22, fontWeight: 800, fontFamily: 'Archivo, sans-serif', letterSpacing: -0.5, color: '#0a1f12', lineHeight: 1.1 }}>
-                          {r.mxn}{' '}
-                          <span style={{ fontSize: 12, fontWeight: 800, color: accentDark }}>MXN</span>
-                        </div>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: 'rgba(10,10,10,0.62)', marginTop: 3 }}>
-                          {r.usd}
+                    <div>
+                      <div style={{ paddingTop: 12, borderTop: '1px dashed rgba(10,31,18,0.12)', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 10 }}>
+                        <span style={{ fontSize: 10, color: 'rgba(10,10,10,0.52)', fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase', paddingBottom: 4 }}>
+                          {t.booker.price}
+                        </span>
+                        <div style={{ textAlign: 'right' }}>
+                          <div style={{ fontSize: 22, fontWeight: 800, fontFamily: 'Archivo, sans-serif', letterSpacing: -0.5, color: '#0a1f12', lineHeight: 1.1 }}>
+                            {r.mxn}{' '}
+                            <span style={{ fontSize: 12, fontWeight: 800, color: accentDark }}>MXN</span>
+                          </div>
+                          <div style={{ fontSize: 13, fontWeight: 600, color: 'rgba(10,10,10,0.62)', marginTop: 3 }}>
+                            {r.usd}
+                          </div>
                         </div>
                       </div>
+
+                      <a
+                        href={waHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        draggable={false}
+                        tabIndex={isDup ? -1 : undefined}
+                        className="routes-reserve-btn"
+                      >
+                        {lang === 'es' ? 'Reservar este viaje' : 'Book this trip'} <window.Icon name="arrowRight" size={14} stroke={2.3}/>
+                      </a>
                     </div>
-                  </a>
+                  </article>
                 );
               })}
             </div>
           </div>
           <div style={{ marginTop: 10, fontSize: 11, color: 'rgba(10,10,10,0.5)', textAlign: 'right' }}>
             {lang === 'es'
-              ? '* Referencia en USD calculada a $17 MXN por dólar · Tarifa por vehículo privado solo ida.'
-              : '* USD reference calculated at 17 MXN per USD · One-way private vehicle rate.'}
+              ? '* Referencia en USD calculada a $17 MXN por dólar · Tarifa por vehículo privado solo ida · Desliza para explorar más rutas.'
+              : '* USD reference calculated at 17 MXN per USD · One-way private vehicle rate · Swipe to explore more routes.'}
           </div>
         </div>
       </section>
