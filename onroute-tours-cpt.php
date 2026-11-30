@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OnRoute México - Tours y Actividades (Reemplazo seguro de JetEngine)
  * Description: Registra de forma nativa el tipo de contenido Tours y Actividades, sus taxonomías, metaboxes, tabulador de tarifas dinámicas (CSV) y campo REST mis_datos sin depender de JetEngine.
- * Version: 1.4.0
+ * Version: 1.4.1
  * Author: OnRoute México
  */
 
@@ -73,7 +73,10 @@ function onroute_sanitize_checkbox_map( $value ) {
     }
     $clean = [];
     foreach ( $value as $label => $checked ) {
-        $clean_label           = sanitize_text_field( (string) $label );
+        $clean_label = sanitize_text_field( (string) $label );
+        if ( $clean_label === 'Transporte (Viaje redondo)' ) {
+            continue;
+        }
         $is_true               = ( $checked === true || $checked === 'true' || $checked === 1 || $checked === '1' );
         $clean[ $clean_label ] = $is_true ? 'true' : 'false';
     }
@@ -971,7 +974,6 @@ add_action( 'save_post_tours-y-actividades', function ( $post_id ) {
 function onroute_get_checkbox_options() {
     return [
         'incluir-en-la-experiencia' => [
-            'Transporte (Viaje redondo)',
             'Equipo de snorkel',
             'Equipo de seguridad',
             'Alimentos',
@@ -982,7 +984,6 @@ function onroute_get_checkbox_options() {
             'Propinas',
         ],
         'no-incluye' => [
-            'Transporte (Viaje redondo)',
             'Equipo de snorkel',
             'Equipo de seguridad',
             'Alimentos',
@@ -1055,12 +1056,20 @@ function onroute_render_tour_metabox( $post ) {
         if ( ! is_array( $current ) ) {
             $current = [];
         }
-        $opts = array_unique( array_merge( $options_map[ $meta_key ], array_keys( $current ) ) );
+        $opts = array_values( array_filter(
+            array_unique( array_merge( $options_map[ $meta_key ], array_keys( $current ) ) ),
+            function ( $opt ) {
+                return $opt !== 'Transporte (Viaje redondo)';
+            }
+        ) );
         echo '<div style="background:#f9f9f9;padding:12px;border:1px solid #ddd;border-radius:6px;">';
         echo '<strong style="display:block;margin-bottom:8px;">' . esc_html( $group_title ) . '</strong>';
         foreach ( $opts as $opt ) {
             $checked = isset( $current[ $opt ] ) && ( $current[ $opt ] === 'true' || $current[ $opt ] === true );
             echo '<label style="display:block;margin-bottom:4px;"><input type="checkbox" name="onr_checks[' . esc_attr( $meta_key ) . '][]" value="' . esc_attr( $opt ) . '" ' . checked( $checked, true, false ) . '> ' . esc_html( $opt ) . '</label>';
+        }
+        if ( $meta_key === 'incluir-en-la-experiencia' ) {
+            echo '<p class="description" style="margin:8px 0 0;font-size:11px;">La modalidad de transporte (viaje redondo o solo ida) la elige el usuario en el panel de reserva.</p>';
         }
         echo '</div>';
     }

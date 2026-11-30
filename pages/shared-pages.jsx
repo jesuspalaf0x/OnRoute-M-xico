@@ -433,12 +433,11 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
     return results;
   };
 
-  const includedItems = parsePHPSerializedBooleans(meta['incluir-en-la-experiencia']?.[0]);
-  const notIncludedItems = parsePHPSerializedBooleans(meta['no-incluye']?.[0]);
+  const includedItems = parsePHPSerializedBooleans(meta['incluir-en-la-experiencia']?.[0])
+    .filter(item => item !== 'Transporte (Viaje redondo)');
+  const notIncludedItems = parsePHPSerializedBooleans(meta['no-incluye']?.[0])
+    .filter(item => item !== 'Transporte (Viaje redondo)');
   const bringItems = parsePHPSerializedBooleans(meta['informacion-a-turistas']?.[0]);
-
-  const finalIncluded = includedItems.length > 0 ? includedItems : [lang==='es'?'Transporte privado':'Private transport', lang==='es'?'Guía certificado bilingüe':'Certified bilingual guide', lang==='es'?'Entradas incluidas':'Entry fees included', lang==='es'?'Seguro de viaje':'Travel insurance'];
-  const finalNotIncluded = notIncludedItems.length > 0 ? notIncludedItems : [lang==='es'?'Propinas (opcionales)':'Tips (optional)', lang==='es'?'Bebidas alcohólicas':'Alcoholic drinks', lang==='es'?'Gastos personales':'Personal expenses'];
 
   const pricing = tour.pricing || (window.parseTourPricing ? window.parseTourPricing(meta, tour.price) : {
     tiers: [], hasDynamicTiers: false, hasOneWayRates: false, allowOneWay: true, defaultRoundTrip: true,
@@ -449,6 +448,14 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
   });
   const effectivePax = Math.min(pricing.maxPax, Math.max(pricing.minPax, pax));
   const effectiveRoundTrip = pricing.allowOneWay ? roundTrip : true;
+  const dynamicTransportLabel = effectiveRoundTrip
+    ? (lang === 'es' ? 'Transporte (Viaje redondo: ida y vuelta)' : 'Transport (Round trip)')
+    : (lang === 'es' ? 'Transporte (Solo servicio de ida)' : 'Transport (One-way service)');
+  const finalIncluded = [
+    dynamicTransportLabel,
+    ...(includedItems.length > 0 ? includedItems : [lang==='es'?'Guía certificado bilingüe':'Certified bilingual guide', lang==='es'?'Entradas incluidas':'Entry fees included', lang==='es'?'Seguro de viaje':'Travel insurance']),
+  ];
+  const finalNotIncluded = notIncludedItems.length > 0 ? notIncludedItems : [lang==='es'?'Propinas (opcionales)':'Tips (optional)', lang==='es'?'Bebidas alcohólicas':'Alcoholic drinks', lang==='es'?'Gastos personales':'Personal expenses'];
   const calc = window.computeTourPrice
     ? window.computeTourPrice(pricing, effectivePax, effectiveRoundTrip)
     : { unitPrice: pricing.basePrice, total: pricing.basePrice * effectivePax, isOneWayRate: false, needsOneWayQuote: !effectiveRoundTrip, savingsPerPerson: 0 };
