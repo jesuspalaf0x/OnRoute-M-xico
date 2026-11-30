@@ -395,22 +395,15 @@ const SmartQuoter = ({ lang }) => {
         {/* FECHA + PASAJEROS */}
         <div className="resp-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
           <div>
-            <label style={labelStyle}>{t.date}</label>
-            <div style={{ 
-              display: 'flex', alignItems: 'center', width: '100%', 
-              border: '1.5px solid rgba(10,10,10,0.1)', borderRadius: 10, background: '#fff',
-              overflow: 'hidden', minHeight: 44
-            }}>
-              <div style={{ padding: '0 0 0 14px', display: 'flex', alignItems: 'center', color: accent }}>
-                <window.Icon name="calendar" size={14} stroke={2} />
-              </div>
-              <input type="date" value={date} onChange={e => setDate(e.target.value)}
-                style={{ 
-                  flex: 1, border: 'none', background: 'transparent', outline: 'none',
-                  padding: '11px 14px 11px 10px', fontSize: 14, fontFamily: 'Inter, sans-serif', color: '#0a0a0a',
-                  width: '100%', minWidth: 0
-                }} />
-            </div>
+            <label htmlFor="quoter-date" style={labelStyle}>{t.date}</label>
+            <window.TourDateField
+              id="quoter-date"
+              value={date}
+              onChange={setDate}
+              lang={lang}
+              accent={accent}
+              compact
+            />
           </div>
           <div>
             <label style={labelStyle}>{t.pax}</label>

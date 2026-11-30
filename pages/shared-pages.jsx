@@ -478,9 +478,7 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
       const dateEl = document.getElementById('tour-booking-date');
       if (dateEl) {
         dateEl.focus();
-        if (typeof dateEl.showPicker === 'function') {
-          try { dateEl.showPicker(); } catch (err) {}
-        }
+        dateEl.dispatchEvent(new Event('onr-open-date-picker'));
       }
       return;
     }

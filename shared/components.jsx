@@ -494,58 +494,253 @@ const computeTourPrice = (pricing, pax, roundTrip) => {
   };
 };
 
-// Campo de fecha accesible con formato legible ("2 de noviembre") y texto cuando está vacío
-const TourDateField = ({ id, value, onChange, lang = 'es', invalid = false, describedBy, accent = '#1FA84A' }) => {
-  const inputRef = React.useRef(null);
-  const formatted = formatBookingDate(value, lang);
-  const placeholder = lang === 'es' ? 'Selecciona una fecha de reserva' : 'Select a booking date';
-  const minDate = React.useMemo(() => getTodayLocalISO(), []);
+// Construcción de grilla de calendario (42 celdas, lunes a domingo) sin desfase horario
+const ES_WEEKDAYS = ['LU', 'MA', 'MI', 'JU', 'VI', 'SÁ', 'DO'];
+const EN_WEEKDAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
 
-  const openPicker = () => {
-    const el = inputRef.current;
-    if (!el) return;
-    if (typeof el.showPicker === 'function') {
-      try {
-        el.showPicker();
-        return;
-      } catch (e) {}
+const toISODate = (year, month, day) =>
+  `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+const buildCalendarGrid = (year, month) => {
+  // month: 1..12. getUTCDay(): 0=Dom..6=Sab -> lunes-primero: 0=Lun..6=Dom
+  const firstDow = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const prevMonthDate = new Date(Date.UTC(year, month - 1, 0));
+  const prevYear = prevMonthDate.getUTCFullYear();
+  const prevMonth = prevMonthDate.getUTCMonth() + 1;
+  const daysInPrev = prevMonthDate.getUTCDate();
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+
+  const cells = [];
+  for (let i = firstDow - 1; i >= 0; i--) {
+    const d = daysInPrev - i;
+    cells.push({ year: prevYear, month: prevMonth, day: d, iso: toISODate(prevYear, prevMonth, d), outside: true });
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    cells.push({ year, month, day: d, iso: toISODate(year, month, d), outside: false });
+  }
+  let nextDay = 1;
+  while (cells.length < 42) {
+    cells.push({ year: nextYear, month: nextMonth, day: nextDay, iso: toISODate(nextYear, nextMonth, nextDay), outside: true });
+    nextDay++;
+  }
+  return cells;
+};
+
+// Campo de fecha con calendario desplegable personalizado (formato "2 de noviembre", sin selector nativo del navegador)
+const TourDateField = ({
+  id,
+  value,
+  onChange,
+  lang = 'es',
+  invalid = false,
+  describedBy,
+  accent = '#1FA84A',
+  compact = false,
+  placeholderText,
+}) => {
+  const wrapRef = React.useRef(null);
+  const triggerRef = React.useRef(null);
+  const todayISO = React.useMemo(() => getTodayLocalISO(), []);
+  const todayParts = React.useMemo(() => parsePlainCalendarDate(todayISO) || { year: 2026, month: 11, day: 1 }, [todayISO]);
+
+  const initialView = parsePlainCalendarDate(value) || todayParts;
+  const [open, setOpen] = React.useState(false);
+  const [viewYear, setViewYear] = React.useState(initialView.year);
+  const [viewMonth, setViewMonth] = React.useState(initialView.month);
+
+  React.useEffect(() => {
+    const parsed = parsePlainCalendarDate(value);
+    if (parsed) {
+      setViewYear(parsed.year);
+      setViewMonth(parsed.month);
     }
-    el.focus();
+  }, [value]);
+
+  React.useEffect(() => {
+    const btn = triggerRef.current;
+    if (!btn) return;
+    const onForceOpen = () => setOpen(true);
+    btn.addEventListener('onr-open-date-picker', onForceOpen);
+    return () => btn.removeEventListener('onr-open-date-picker', onForceOpen);
+  }, []);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onDocPointer = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        if (triggerRef.current) triggerRef.current.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onDocPointer);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onDocPointer);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const formatted = formatBookingDate(value, lang);
+  const placeholder = placeholderText || (
+    compact
+      ? (lang === 'es' ? 'Selecciona fecha' : 'Select date')
+      : (lang === 'es' ? 'Selecciona una fecha de reserva' : 'Select a booking date')
+  );
+  const panelId = id ? `${id}-calendar` : 'onr-calendar-panel';
+
+  const canGoPrev = viewYear > todayParts.year || (viewYear === todayParts.year && viewMonth > todayParts.month);
+  const goPrevMonth = () => {
+    if (!canGoPrev) return;
+    if (viewMonth === 1) {
+      setViewYear(viewYear - 1);
+      setViewMonth(12);
+    } else {
+      setViewMonth(viewMonth - 1);
+    }
+  };
+  const goNextMonth = () => {
+    if (viewMonth === 12) {
+      setViewYear(viewYear + 1);
+      setViewMonth(1);
+    } else {
+      setViewMonth(viewMonth + 1);
+    }
+  };
+
+  const monthRaw = lang === 'en' ? EN_MONTHS[viewMonth - 1] : ES_MONTHS[viewMonth - 1];
+  const monthTitle = monthRaw.charAt(0).toUpperCase() + monthRaw.slice(1) + ' ' + viewYear;
+  const weekdays = lang === 'en' ? EN_WEEKDAYS : ES_WEEKDAYS;
+  const cells = React.useMemo(() => buildCalendarGrid(viewYear, viewMonth), [viewYear, viewMonth]);
+
+  const selectDate = (iso) => {
+    if (iso < todayISO) return;
+    onChange(iso);
+    setOpen(false);
+    if (triggerRef.current) triggerRef.current.focus();
   };
 
   return (
-    <div
-      className={`onr-date-field${invalid ? ' is-invalid' : ''}`}
-      onClick={openPicker}
-    >
-      <span style={{ color: invalid ? '#dc2626' : accent, display: 'inline-flex', flexShrink: 0 }} aria-hidden="true">
-        <Icon name="calendar" size={16} stroke={2} />
-      </span>
-      <span style={{
-        flex: 1,
-        fontSize: 13.5,
-        fontWeight: formatted ? 600 : 500,
-        color: formatted ? '#0a0a0a' : 'rgba(10,10,10,0.55)',
-        lineHeight: 1.3,
-      }}>
-        {formatted || placeholder}
-      </span>
-      <span style={{ color: 'rgba(10,10,10,0.4)', display: 'inline-flex', flexShrink: 0 }} aria-hidden="true">
-        <Icon name="chevronDown" size={14} stroke={2} />
-      </span>
-      <input
-        ref={inputRef}
+    <div ref={wrapRef} className="onr-date-wrap">
+      <input type="hidden" name="booking_date" value={value || ''} />
+      <button
+        ref={triggerRef}
         id={id}
-        name="booking_date"
-        type="date"
-        min={minDate}
-        value={value}
-        required
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={panelId}
         aria-invalid={invalid ? 'true' : undefined}
         aria-describedby={describedBy}
-        onChange={e => onChange(e.target.value)}
-        className="onr-date-native"
-      />
+        onClick={() => setOpen(o => !o)}
+        className={`onr-date-field${compact ? ' is-compact' : ''}${open ? ' is-open' : ''}${invalid ? ' is-invalid' : ''}`}
+      >
+        <span style={{ color: invalid ? '#dc2626' : accent, display: 'inline-flex', flexShrink: 0 }} aria-hidden="true">
+          <Icon name="calendar" size={compact ? 14 : 16} stroke={2} />
+        </span>
+        <span style={{
+          flex: 1,
+          fontSize: compact ? 13 : 13.5,
+          fontWeight: formatted ? 600 : 500,
+          color: formatted ? '#0a0a0a' : 'rgba(10,10,10,0.55)',
+          lineHeight: 1.3,
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+        }}>
+          {formatted || placeholder}
+        </span>
+        <span
+          aria-hidden="true"
+          style={{
+            color: 'rgba(10,10,10,0.42)',
+            display: 'inline-flex',
+            flexShrink: 0,
+            transform: open ? 'rotate(180deg)' : 'rotate(0deg)',
+            transition: 'transform 0.16s ease',
+          }}
+        >
+          <Icon name="chevronDown" size={14} stroke={2} />
+        </span>
+      </button>
+
+      {open && (
+        <div
+          id={panelId}
+          role="dialog"
+          aria-modal="false"
+          aria-label={lang === 'es' ? `Calendario, ${monthTitle}` : `Calendar, ${monthTitle}`}
+          className="onr-cal-popover"
+        >
+          <div className="onr-cal-header">
+            <button
+              type="button"
+              className="onr-cal-nav"
+              disabled={!canGoPrev}
+              onClick={goPrevMonth}
+              aria-label={lang === 'es' ? 'Mes anterior' : 'Previous month'}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+            </button>
+            <div className="onr-cal-title">{monthTitle}</div>
+            <button
+              type="button"
+              className="onr-cal-nav"
+              onClick={goNextMonth}
+              aria-label={lang === 'es' ? 'Mes siguiente' : 'Next month'}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M9 18l6-6-6-6" />
+              </svg>
+            </button>
+          </div>
+
+          <div className="onr-cal-weekdays" aria-hidden="true">
+            {weekdays.map(w => (
+              <div key={w} className="onr-cal-weekday">{w}</div>
+            ))}
+          </div>
+
+          <div className="onr-cal-grid" role="grid" aria-label={monthTitle}>
+            {cells.map(cell => {
+              const isPast = cell.iso < todayISO;
+              const isSelected = value === cell.iso;
+              const isToday = cell.iso === todayISO;
+              const classes = [
+                'onr-cal-day',
+                cell.outside ? 'is-outside' : '',
+                isPast ? 'is-past' : '',
+                isToday ? 'is-today' : '',
+                isSelected ? 'is-selected' : '',
+              ].filter(Boolean).join(' ');
+              const dayLabel = formatBookingDate(cell.iso, lang);
+
+              return (
+                <button
+                  key={cell.iso}
+                  type="button"
+                  disabled={isPast}
+                  onClick={() => selectDate(cell.iso)}
+                  aria-label={`${dayLabel}, ${cell.year}`}
+                  aria-pressed={isSelected}
+                  aria-current={isToday ? 'date' : undefined}
+                  className={classes}
+                >
+                  {cell.day}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
