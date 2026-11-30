@@ -931,7 +931,31 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
                 <button type="submit" style={{ width: '100%', padding: '14px', borderRadius: 10, border: 'none', background: accent, color: '#fff', fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter, sans-serif', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
                   {lang === 'es' ? 'Reservar ahora' : 'Book now'} <window.Icon name="arrowRight" size={14} stroke={2.2}/>
                 </button>
-                <div style={{ textAlign: 'center', fontSize: 10.5, color: 'rgba(10,10,10,0.52)', marginTop: 10 }}>{lang === 'es' ? 'No se cobra hasta confirmar disponibilidad' : 'No charge until availability confirmed'}</div>
+                <p style={{ textAlign: 'left', fontSize: 11, color: 'rgba(10,10,10,0.62)', margin: '12px 0 0 0', lineHeight: 1.5 }}>
+                  {lang === 'es' ? (
+                    <>
+                      Al realizar tu reserva recibirás todos los detalles en el correo electrónico. Además, un representante de OnRoute se pondrá en contacto contigo en un plazo de 2 a 3 horas una vez completada la transacción, en todo momento puedes ponerte en contacto desde la{' '}
+                      <button
+                        type="button"
+                        onClick={() => setPage('contact')}
+                        style={{ background: 'none', border: 'none', padding: 0, color: accentDark, fontWeight: 700, fontSize: 'inherit', textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit' }}
+                      >
+                        sección contacto
+                      </button>.
+                    </>
+                  ) : (
+                    <>
+                      Upon completing your booking, you will receive all details via email. In addition, an OnRoute representative will contact you within 2 to 3 hours once the transaction is completed; you can reach us anytime from the{' '}
+                      <button
+                        type="button"
+                        onClick={() => setPage('contact')}
+                        style={{ background: 'none', border: 'none', padding: 0, color: accentDark, fontWeight: 700, fontSize: 'inherit', textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit' }}
+                      >
+                        contact section
+                      </button>.
+                    </>
+                  )}
+                </p>
               </form>
             </div>
           </div>
