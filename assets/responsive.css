@@ -101,6 +101,89 @@
   .tour-gallery-grid > div:not(:first-child) { display: none !important; }
 }
 
+/* Popular Routes Marquee (Left -> Right) */
+@keyframes onroute-marquee-ltr {
+  from { transform: translateX(-50%); }
+  to   { transform: translateX(0); }
+}
+
+.routes-marquee {
+  overflow-x: auto;
+  overflow-y: visible;
+  padding: 6px 0 10px;
+  scrollbar-width: none;
+}
+.routes-marquee::-webkit-scrollbar { display: none; }
+
+.routes-marquee-track {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  padding-right: 14px;
+  width: max-content;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .routes-marquee {
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 3%, #000 97%, transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, #000 3%, #000 97%, transparent 100%);
+  }
+  .routes-marquee-track {
+    animation: onroute-marquee-ltr 42s linear infinite;
+  }
+  .routes-marquee:hover .routes-marquee-track,
+  .routes-marquee:focus-within .routes-marquee-track,
+  .routes-marquee.is-paused .routes-marquee-track {
+    animation-play-state: paused;
+  }
+}
+
+.routes-marquee-card {
+  flex: 0 0 315px;
+  background: #fbfcfa;
+  border: 1.5px solid rgba(10, 31, 18, 0.09);
+  border-radius: 14px;
+  padding: 18px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-decoration: none;
+  color: #0a0a0a;
+  transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+.routes-marquee-card:hover {
+  border-color: #1FA84A;
+  background: #f0f8f2;
+  box-shadow: 0 10px 24px rgba(15, 107, 46, 0.10);
+}
+.routes-cta-green {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 22px;
+  border-radius: 999px;
+  border: none;
+  background: #1FA84A;
+  color: #fff !important;
+  font-size: 14px;
+  font-weight: 700;
+  font-family: 'Inter', sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(31, 168, 74, 0.30);
+  transition: background-color 0.18s ease, box-shadow 0.18s ease;
+}
+.routes-cta-green:hover {
+  background: #0F6B2E;
+  box-shadow: 0 8px 24px rgba(15, 107, 46, 0.36);
+}
+@media (max-width: 650px) {
+  .routes-marquee-card { flex: 0 0 280px; padding: 16px; }
+  .routes-cta-green { padding: 10px 18px; font-size: 13px; }
+}
+
 /* Booking box controls: accessible custom date display & checkbox */
 :root {
   --onr-icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'></polyline></svg>");

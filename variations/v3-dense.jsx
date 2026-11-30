@@ -9,6 +9,18 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
   const scrollRef = React.useRef(null);
   const [activeTab, setActiveTab] = React.useState('traslado');
   const [menuOpen, setMenuOpen] = React.useState(false);
+  const [routesPaused, setRoutesPaused] = React.useState(false);
+
+  const popularRoutes = [
+    { from: 'TQO', to: 'Tulum Centro',               dur: '50 – 55 min',     mxn: '$900',            usd: '~$53 USD' },
+    { from: 'TQO', to: 'Colonia La Veleta / Palmas', dur: '45 – 50 min',     mxn: '$860 – $865',     usd: '~$51 USD' },
+    { from: 'TQO', to: 'Zona Hotelera de Tulum',     dur: '1h 10m – 1h 25m', mxn: '$1,100 – $1,330', usd: '~$65 – $78 USD' },
+    { from: 'TQO', to: 'Laguna de Bacalar',          dur: '2h 40m',          mxn: '$3,500',          usd: '~$206 USD' },
+    { from: 'TQO', to: 'Valladolid, Yucatán',        dur: '1h 55m',          mxn: '$2,510',          usd: '~$148 USD' },
+    { from: 'TQO', to: 'Mérida, Yucatán',            dur: '3h 40m',          mxn: '$3,500',          usd: '~$206 USD' },
+    { from: 'CUN', to: 'Tulum Centro',               dur: '1h 45m',          mxn: '$2,250',          usd: '~$132 USD' },
+    { from: 'CUN', to: 'Zona Hotelera de Tulum',     dur: '1h 55m – 2h 15m', mxn: '$2,575 – $2,865', usd: '~$151 – $169 USD' },
+  ];
 
   // Tours dinámicos desde WordPress (fallback a estáticos mientras carga)
   const { tours: wpTours, loading: toursLoading } = window.useWPTours ? window.useWPTours() : { tours: [], loading: false };
@@ -157,42 +169,105 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
         </div>
       </section>
 
-      {/* RUTAS POPULARES con tarifas — tabla densa */}
+      {/* RUTAS POPULARES con tarifas — banda animada de izquierda a derecha */}
       <section className="section-pad" style={{ padding: '20px 40px 40px' }}>
-        <div style={{ background: '#fff', borderRadius: 14, padding: 24, border: '1px solid rgba(10,10,10,0.06)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
+        <div style={{ background: '#fff', borderRadius: 16, padding: '26px 26px 22px', border: '1px solid rgba(10,10,10,0.06)', boxShadow: '0 4px 24px rgba(10,31,18,0.04)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 14 }}>
             <div>
-              <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1.5, color: accent, textTransform: 'uppercase' }}>{lang === 'es' ? 'Rutas populares' : 'Popular routes'}</div>
-              <h3 style={{ fontSize: 20, fontWeight: 700, margin: '4px 0 0 0', letterSpacing: -0.4, fontFamily: 'Archivo, sans-serif' }}>{lang === 'es' ? 'Tarifas fijas desde aeropuertos' : 'Flat rates from airports'}</h3>
+              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: accent, textTransform: 'uppercase' }}>{lang === 'es' ? 'Rutas populares' : 'Popular routes'}</div>
+              <h2 style={{ fontSize: 24, fontWeight: 800, margin: '4px 0 0 0', letterSpacing: -0.5, fontFamily: 'Archivo, sans-serif' }}>{lang === 'es' ? 'Tarifas fijas desde aeropuertos' : 'Flat rates from airports'}</h2>
             </div>
-            <a href="/guia-traslados-riviera-maya.html" style={{ ...ghostBtn3, textDecoration: 'none' }}>{lang === 'es' ? 'Ver todas las rutas' : 'See all routes'} <window.Icon name="arrowRight" size={12} stroke={2.2}/></a>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => setRoutesPaused(p => !p)}
+                style={{
+                  padding: '9px 14px', borderRadius: 999,
+                  border: '1px solid rgba(10,10,10,0.14)', background: '#fff',
+                  color: 'rgba(10,10,10,0.72)', fontSize: 12, fontWeight: 600,
+                  cursor: 'pointer', fontFamily: 'Inter, sans-serif',
+                }}
+              >
+                {routesPaused
+                  ? (lang === 'es' ? 'Reanudar' : 'Resume')
+                  : (lang === 'es' ? 'Pausar' : 'Pause')}
+              </button>
+              <a href="/guia-traslados-riviera-maya.html" className="routes-cta-green">
+                {lang === 'es' ? 'Ver todas las rutas' : 'See all routes'} <window.Icon name="arrowRight" size={15} stroke={2.4}/>
+              </a>
+            </div>
           </div>
-          <div className="resp-scroll-cards" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
-            {[
-              { from: 'CUN', to: 'Tulum Centro', dur: '1h 45m', price: '$125.00', type: lang === 'es' ? 'Privado · 1-4 pax' : 'Private · 1-4 pax' },
-              { from: 'TQO', to: 'Tulum Centro', dur: '0h 55m', price: '$62.00', type: lang === 'es' ? 'Privado · 1-4 pax' : 'Private · 1-4 pax' },
-              { from: 'TQO', to: 'Playa del Carmen', dur: '1h 45m', price: '$120.00', type: lang === 'es' ? 'Privado · 1-4 pax' : 'Private · 1-4 pax' },
-              { from: 'TQO', to: 'Zona Hotelera Tulum', dur: '1h 25m', price: '$100.00', type: lang === 'es' ? 'Privado · 1-4 pax' : 'Private · 1-4 pax' },
-            ].map((r, i) => (
-              <div key={i} style={{ padding: 14, border: '1px solid rgba(10,10,10,0.06)', borderRadius: 10, cursor: 'pointer', transition: 'all .15s' }}
-                onMouseEnter={e => { e.currentTarget.style.borderColor = accent; e.currentTarget.style.background = '#f0f7f2'; }}
-                onMouseLeave={e => { e.currentTarget.style.borderColor = 'rgba(10,10,10,0.06)'; e.currentTarget.style.background = '#fff'; }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, marginBottom: 4, fontFamily: 'Archivo, sans-serif' }}>
-                  <span>{r.from}</span>
-                  <window.Icon name="arrowRight" size={11} stroke={2.2} color="rgba(10,10,10,0.4)"/>
-                  <span>{r.to}</span>
-                </div>
-                <div style={{ fontSize: 10, color: 'rgba(10,10,10,0.55)', marginBottom: 10, display: 'flex', gap: 8 }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}><window.Icon name="clock" size={10} stroke={2}/>{r.dur}</span>
-                  <span>·</span>
-                  <span>{r.type}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: 10, borderTop: '1px dashed rgba(10,10,10,0.08)' }}>
-                  <span style={{ fontSize: 9, color: 'rgba(10,10,10,0.5)', fontWeight: 600, letterSpacing: 0.5, textTransform: 'uppercase' }}>{t.booker.price}</span>
-                  <span style={{ fontSize: 18, fontWeight: 800, fontFamily: 'Archivo, sans-serif', letterSpacing: -0.3 }}>{r.price} <span style={{ fontSize: 10, fontWeight: 500, color: 'rgba(10,10,10,0.5)' }}>USD</span></span>
-                </div>
-              </div>
-            ))}
+
+          <div className={`routes-marquee${routesPaused ? ' is-paused' : ''}`}>
+            <div className="routes-marquee-track">
+              {[...popularRoutes, ...popularRoutes].map((r, i) => {
+                const isDup = i >= popularRoutes.length;
+                const isTQO = r.from === 'TQO';
+                return (
+                  <a
+                    key={i}
+                    href="/guia-traslados-riviera-maya.html"
+                    aria-hidden={isDup ? 'true' : undefined}
+                    tabIndex={isDup ? -1 : undefined}
+                    className="routes-marquee-card"
+                  >
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                        <span style={{
+                          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                          padding: '3px 8px', borderRadius: 6, fontSize: 11, fontWeight: 800,
+                          letterSpacing: 0.4, fontFamily: 'Archivo, sans-serif', flexShrink: 0,
+                          background: isTQO ? '#0a1f12' : accentDark, color: '#fff',
+                        }}>{r.from}</span>
+                        <window.Icon name="arrowRight" size={13} stroke={2.4} color={accent}/>
+                        <span style={{ fontSize: 15, fontWeight: 800, fontFamily: 'Archivo, sans-serif', letterSpacing: -0.3, color: '#0a0a0a', lineHeight: 1.2 }}>{r.to}</span>
+                      </div>
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+                        <span style={{
+                          display: 'inline-flex', alignItems: 'center', gap: 5,
+                          padding: '4px 10px', borderRadius: 999,
+                          background: 'rgba(31,168,74,0.10)', color: '#0a1f12',
+                          fontSize: 12, fontWeight: 600,
+                        }}>
+                          <window.Icon name="clock" size={12} stroke={2.2} color={accentDark}/>
+                          {r.dur}
+                        </span>
+                        <span style={{
+                          display: 'inline-flex', alignItems: 'center', gap: 5,
+                          padding: '4px 10px', borderRadius: 999,
+                          background: 'rgba(10,31,18,0.06)', color: '#0a1f12',
+                          fontSize: 12, fontWeight: 600,
+                        }}>
+                          <window.Icon name="users" size={12} stroke={2.2} color={accentDark}/>
+                          {lang === 'es' ? 'Privado · 1-4 pax' : 'Private · 1-4 pax'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div style={{ paddingTop: 12, borderTop: '1px dashed rgba(10,31,18,0.12)', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 10 }}>
+                      <span style={{ fontSize: 10, color: 'rgba(10,10,10,0.52)', fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase', paddingBottom: 4 }}>
+                        {t.booker.price}
+                      </span>
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontSize: 22, fontWeight: 800, fontFamily: 'Archivo, sans-serif', letterSpacing: -0.5, color: '#0a1f12', lineHeight: 1.1 }}>
+                          {r.mxn}{' '}
+                          <span style={{ fontSize: 12, fontWeight: 800, color: accentDark }}>MXN</span>
+                        </div>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: 'rgba(10,10,10,0.62)', marginTop: 3 }}>
+                          {r.usd}
+                        </div>
+                      </div>
+                    </div>
+                  </a>
+                );
+              })}
+            </div>
+          </div>
+          <div style={{ marginTop: 10, fontSize: 11, color: 'rgba(10,10,10,0.5)', textAlign: 'right' }}>
+            {lang === 'es'
+              ? '* Referencia en USD calculada a $17 MXN por dólar · Tarifa por vehículo privado solo ida.'
+              : '* USD reference calculated at 17 MXN per USD · One-way private vehicle rate.'}
           </div>
         </div>
       </section>
