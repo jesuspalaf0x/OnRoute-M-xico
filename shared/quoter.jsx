@@ -82,6 +82,21 @@ function toUSD(mxn) {
   return Math.ceil(mxn / rate);
 }
 
+// Zonas pertenecientes a la base operativa de Tulum (origen local)
+const TULUM_BASE_ZONES = new Set([
+  'Colonia La Veleta', 'Centro Tulum', 'Centro 2 Tulum', 'Colonia Ejido',
+  'Colonia Tumbenka', 'Riviera Tulum', 'Fraccionamiento Palmas', 'Colonia Yaax Tulum',
+  'Colonia Cristal', 'Aldea Tulum', 'Colonia 2 de Mayo', 'Cenote Vesica',
+  'Cenote Corazon', 'Holistica', 'Aeropuerto de Tulum', 'Muyil', 'Pino Suarez',
+  'Región 15 Zona 1', 'Region 15 Zona 2', 'Región 15 Zona 3', 'Región 15 Zona 4',
+  'Aldea Zama', 'Zona Invasión', 'Estación Tren Maya', 'Villas Tulum', 'Kaybe',
+  'Museo Maya', 'Chedraui', 'Moon Tulum', 'Parque Jaguar Zona 1', 'Parque Jaguar Zona 2',
+  'Zona Hotelera 1', 'Zona Hotelera 2', 'Zona Hotelera 3', 'Zona Hotelera 4', 'Zona Hotelera 5',
+  'Sian Kaan 1', 'Sian Kaan 2', 'Sian Kaan 3', 'Sian Kaan 4',
+  'Selva Norte', 'Aldea Jabin', 'Carretera Federal 1', 'Carretera Federal 2', 'Carretera Federal 3',
+]);
+const MIN_OUTSIDE_TULUM_MXN = 1400;
+
 // ── Componente SmartQuoter ────────────────────────────────
 const SmartQuoter = ({ lang }) => {
   const accent   = '#1FA84A';
@@ -202,7 +217,16 @@ const SmartQuoter = ({ lang }) => {
         setLoading(false); return;
       }
       const mx = window.PRICE_MATRIX || {};
-      let price = mx[fz]?.[tz] ?? mx[tz]?.[fz] ?? null;
+      const originOutsideTulum = !TULUM_BASE_ZONES.has(fz);
+      let price = mx[fz]?.[tz] ?? (originOutsideTulum ? null : (mx[tz]?.[fz] ?? null));
+      if (originOutsideTulum && (price === null || price < MIN_OUTSIDE_TULUM_MXN)) {
+        setResult({
+          error: lang === 'es'
+            ? 'Operamos con base en Tulum. Los traslados con origen fuera de la zona de Tulum aplican únicamente para rutas a partir de $1,400 MXN (solo ida).'
+            : 'We operate from our base in Tulum. Transfers starting outside the Tulum area are only available for routes starting at $1,400 MXN (one-way).'
+        });
+        setLoading(false); return;
+      }
       if (price === null) {
         openWA(`Hola OnRoute! Quiero cotizar un traslado de ${fromVal} a ${toVal}${date ? ' el ' + date : ''}. Pasajeros: ${pax}.`);
         setLoading(false); return;
