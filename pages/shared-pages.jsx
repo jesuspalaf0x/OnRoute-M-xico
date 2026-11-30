@@ -493,7 +493,7 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
       roundTrip: effectiveRoundTrip,
       tripTypeLabel: effectiveRoundTrip
         ? (lang === 'es' ? 'Tour completo (ida y vuelta)' : 'Full tour (round trip)')
-        : (lang === 'es' ? 'Solo servicio de ida' : 'One-way service only'),
+        : (lang === 'es' ? 'Servicio solo de ida' : 'One-way service only'),
       unitPrice: calc.unitPrice,
       total: calc.total,
     };

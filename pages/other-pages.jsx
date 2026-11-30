@@ -781,14 +781,12 @@ const CheckoutPage = ({ lang, setPage }) => {
   const date = booking.date || (window.getTodayLocalISO ? window.getTodayLocalISO() : new Date().toISOString().split('T')[0]);
   const formattedDate = booking.formattedDate || (window.formatBookingDate ? window.formatBookingDate(date, lang) : date);
   const roundTrip = booking.roundTrip !== undefined ? !!booking.roundTrip : true;
-  const tripTypeLabel = booking.tripTypeLabel || (roundTrip
+  const tripTypeLabel = roundTrip
     ? (lang === 'es' ? 'Tour completo (ida y vuelta)' : 'Full tour (round trip)')
-    : (lang === 'es' ? 'Solo servicio de ida' : 'One-way service only'));
+    : (lang === 'es' ? 'Servicio solo de ida' : 'One-way service only');
   const unitPrice = booking.unitPrice || (pax > 0 ? (booking.total || 0) / pax : 0);
   const subtotal = booking.total || 0;
-  const serviceFees = subtotal * 0.05; // 5% fee example
-  const taxes = subtotal * 0.16; // 16% IVA
-  const total = subtotal + serviceFees + taxes;
+  const total = subtotal;
   const formatMoney = (val) => '$' + val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const [loadingPayment, setLoadingPayment] = React.useState(false);
@@ -997,25 +995,134 @@ const CheckoutPage = ({ lang, setPage }) => {
                 )}
                 <div style={{ fontSize: 10, color: '#0F6B2E', fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase', marginBottom: 4 }}>{tour.loc}</div>
                 <div style={{ fontSize: 15, fontWeight: 700, fontFamily: 'Archivo, sans-serif', letterSpacing: -0.2 }} dangerouslySetInnerHTML={{ __html: tour.t }}></div>
-                <div style={{ fontSize: 11.5, color: 'rgba(10,10,10,0.68)', marginTop: 6 }}>
-                  {formattedDate} · {pax} {lang === 'es' ? 'personas' : 'guests'}
-                </div>
-                <div style={{ fontSize: 11, color: '#0F6B2E', fontWeight: 700, marginTop: 4 }}>
-                  {tripTypeLabel}{unitPrice > 0 ? ` · ${formatMoney(unitPrice)} MXN / ${lang === 'es' ? 'persona' : 'pp'}` : ''}
-                </div>
-                <div style={{ borderTop: '1px dashed rgba(10,10,10,0.12)', margin: '16px 0 12px' }} />
-                {[
-                  [lang === 'es' ? 'Servicio' : 'Service', formatMoney(subtotal)],
-                  [lang === 'es' ? 'Cargos de servicio' : 'Service fees', formatMoney(serviceFees)],
-                  [lang === 'es' ? 'Impuestos (16%)' : 'Taxes (16%)', formatMoney(taxes)],
-                ].map((l, i) => (
-                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'rgba(10,10,10,0.7)', padding: '4px 0' }}>
-                    <span>{l[0]}</span><span style={{ fontWeight: 600 }}>{l[1]}</span>
+
+                {/* Datos clave destacados: Fecha reservada y Número de pasajeros */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 14 }}>
+                  <div style={{ background: '#f8faf9', border: '1px solid rgba(10,10,10,0.08)', borderRadius: 10, padding: '10px 12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase', color: '#0F6B2E', marginBottom: 4 }}>
+                      <window.Icon name="calendar" size={13} stroke={2.1} color="#0F6B2E" />
+                      <span>{lang === 'es' ? 'Fecha reservada' : 'Booking date'}</span>
+                    </div>
+                    <div style={{ fontSize: 13.5, fontWeight: 800, color: '#0a0a0a', fontFamily: 'Archivo, sans-serif', lineHeight: 1.25 }}>
+                      {formattedDate}
+                    </div>
                   </div>
-                ))}
-                <div style={{ borderTop: '1px solid rgba(10,10,10,0.08)', marginTop: 10, paddingTop: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                  <span style={{ fontSize: 13, fontWeight: 700 }}>Total</span>
-                  <span style={{ fontSize: 22, fontWeight: 800, fontFamily: 'Archivo, sans-serif', letterSpacing: -0.5 }}>{formatMoney(total)} <span style={{ fontSize: 11, fontWeight: 500, color: 'rgba(10,10,10,0.5)' }}>MXN</span></span>
+                  <div style={{ background: '#f8faf9', border: '1px solid rgba(10,10,10,0.08)', borderRadius: 10, padding: '10px 12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase', color: '#0F6B2E', marginBottom: 4 }}>
+                      <window.Icon name="users" size={13} stroke={2.1} color="#0F6B2E" />
+                      <span>{lang === 'es' ? 'Pasajeros' : 'Passengers'}</span>
+                    </div>
+                    <div style={{ fontSize: 13.5, fontWeight: 800, color: '#0a0a0a', fontFamily: 'Archivo, sans-serif', lineHeight: 1.25 }}>
+                      {pax} {lang === 'es' ? (pax === 1 ? 'pasajero' : 'pasajeros') : (pax === 1 ? 'passenger' : 'passengers')}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Modalidad del servicio: aviso amarillo con check para solo ida / check verde para viaje redondo */}
+                {!roundTrip ? (
+                  <div
+                    role="status"
+                    style={{
+                      marginTop: 12,
+                      padding: '11px 13px',
+                      borderRadius: 10,
+                      background: '#fef9c3',
+                      border: '1.5px solid #eab308',
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 10,
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 22,
+                        height: 22,
+                        borderRadius: '50%',
+                        background: '#facc15',
+                        border: '1px solid #ca8a04',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                        marginTop: 1,
+                      }}
+                    >
+                      <window.Icon name="check" size={13} stroke={3} color="#422006" />
+                    </span>
+                    <div style={{ lineHeight: 1.35 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 800, color: '#713f12', fontFamily: 'Archivo, sans-serif' }}>
+                        {tripTypeLabel} {formatMoney(unitPrice > 0 ? unitPrice : total)}
+                        {unitPrice > 0 ? ` MXN / ${lang === 'es' ? 'persona' : 'pp'}` : ' MXN'}
+                      </div>
+                      <div style={{ fontSize: 11, fontWeight: 600, color: '#854d0e', marginTop: 2 }}>
+                        {lang === 'es'
+                          ? 'Aviso: esta reserva corresponde únicamente al traslado de ida (sin regreso).'
+                          : 'Notice: this booking covers one-way transfer only (no return).'}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      background: '#f2fbf5',
+                      border: '1px solid rgba(31, 168, 74, 0.25)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 20,
+                        height: 20,
+                        borderRadius: '50%',
+                        background: accent,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <window.Icon name="check" size={12} stroke={3} color="#fff" />
+                    </span>
+                    <div style={{ fontSize: 12, color: '#0F6B2E', fontWeight: 700, lineHeight: 1.35 }}>
+                      {tripTypeLabel}{unitPrice > 0 ? ` · ${formatMoney(unitPrice)} MXN / ${lang === 'es' ? 'persona' : 'pp'}` : ''}
+                    </div>
+                  </div>
+                )}
+
+                {/* Total destacado (sin cargos de servicio ni IVA adicional) */}
+                <div
+                  style={{
+                    marginTop: 16,
+                    padding: '14px 16px',
+                    borderRadius: 12,
+                    background: '#f6faf7',
+                    border: '1.5px solid rgba(31, 168, 74, 0.28)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: '#0a0a0a', fontFamily: 'Archivo, sans-serif', textTransform: 'uppercase', letterSpacing: 0.4 }}>
+                      Total
+                    </div>
+                    {unitPrice > 0 && (
+                      <div style={{ fontSize: 11, color: 'rgba(10,10,10,0.6)', marginTop: 2 }}>
+                        {pax} {lang === 'es' ? (pax === 1 ? 'pasajero' : 'pasajeros') : (pax === 1 ? 'passenger' : 'passengers')} × {formatMoney(unitPrice)}
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 25, fontWeight: 800, fontFamily: 'Archivo, sans-serif', letterSpacing: -0.6, color: '#0F6B2E', textAlign: 'right' }}>
+                    {formatMoney(total)} <span style={{ fontSize: 11.5, fontWeight: 700, color: 'rgba(10,10,10,0.55)' }}>MXN</span>
+                  </div>
                 </div>
               </div>
             </div>
