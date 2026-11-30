@@ -453,6 +453,35 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
     ? window.computeTourPrice(pricing, effectivePax, effectiveRoundTrip)
     : { unitPrice: pricing.basePrice, total: pricing.basePrice * effectivePax, isOneWayRate: false, needsOneWayQuote: !effectiveRoundTrip, savingsPerPerson: 0 };
   const formatMoney = window.formatMXN || ((n) => '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const formatTourDurationSentence = (rawDur, currentLang) => {
+    const str = String(rawDur || '').trim();
+    const hmColon = /^(\d{1,2})\s*:\s*(\d{1,2})/.exec(str);
+    const hmWords = /(\d{1,2})\s*(?:h|hr|hrs|hora|horas)\b(?:\s*(?:y|con)?\s*(\d{1,2})\s*(?:m|min|mins|minuto|minutos)?)?/i.exec(str);
+    let hours = null;
+    let mins = 0;
+    if (hmColon) {
+      hours = parseInt(hmColon[1], 10);
+      mins = parseInt(hmColon[2], 10);
+    } else if (hmWords) {
+      hours = parseInt(hmWords[1], 10);
+      mins = hmWords[2] ? parseInt(hmWords[2], 10) : 0;
+    }
+    if (hours !== null && hours > 0) {
+      if (currentLang === 'en') {
+        const hPart = `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+        const mPart = mins > 0 ? ` and ${mins} ${mins === 1 ? 'minute' : 'minutes'}` : '';
+        return `This tour lasts approximately ${hPart}${mPart}`;
+      }
+      const hPart = `${hours} ${hours === 1 ? 'hora' : 'horas'}`;
+      const mPart = mins > 0 ? ` con ${mins} ${mins === 1 ? 'minuto' : 'minutos'}` : '';
+      return `Este tour dura ${hPart}${mPart} aproximadamente`;
+    }
+    if (str && str.toLowerCase() !== 'varía') {
+      return currentLang === 'en' ? `Estimated duration: ${str}` : `Este tour dura ${str} aproximadamente`;
+    }
+    return currentLang === 'en' ? 'Duration varies according to itinerary' : 'Duración aproximada según itinerario';
+  };
+  const durationSentence = formatTourDurationSentence(tour.dur, lang);
   const SHOW_TOUR_REVIEWS = false;
 
   const handleDecrementPax = () => {
@@ -585,22 +614,90 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
           <div className="resp-split" style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: 40 }}>
             {/* Left: content */}
             <div>
-              <div style={{ fontSize: 10, color: accent, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>{tour.loc}</div>
-              <h1 style={{ fontSize: 40, fontWeight: 800, margin: 0, letterSpacing: -1.2, fontFamily: 'Archivo, sans-serif', lineHeight: 1.05, textWrap: 'balance' }} dangerouslySetInnerHTML={{ __html: tour.t }}></h1>
-              <div style={{ display: 'flex', gap: 14, marginTop: 14, fontSize: 12, color: 'rgba(10,10,10,0.7)', flexWrap: 'wrap', rowGap: 8 }}>
-                {SHOW_TOUR_REVIEWS && (
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><window.Icon name="star" size={12} color="#F5B700" stroke={0}/> <strong>{tour.rating}</strong> ({tour.rev} {lang === 'es' ? 'reseñas' : 'reviews'})</span>
+              {/* Fila superior: Ubicación a la izquierda + Tags de categoría a la derecha */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
+                <div style={{ fontSize: 11, color: accent, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}>{tour.loc}</div>
+                {Array.isArray(tour.tags) && tour.tags.length > 0 && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    {tour.tags.map((tag, j) => (
+                      <span key={j} style={{ fontSize: 11.5, background: '#f0f7f2', border: '1px solid rgba(31,168,74,0.2)', padding: '5px 11px', borderRadius: 999, color: accentDark, fontWeight: 700 }}>
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
                 )}
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><window.Icon name="clock" size={12} stroke={2}/> {tour.dur} {lang === 'es' ? 'de duración' : 'duration'}</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><window.Icon name="users" size={12} stroke={2}/> {lang === 'es' ? `Mín. ${pricing.minPax} · Máx. ${pricing.maxPax} personas` : `Min ${pricing.minPax} · Max ${pricing.maxPax} guests`}</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{lang === 'es' ? 'Edad min.' : 'Min age'} {meta['edad']?.[0] || '6'}+</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><window.Icon name="globe" size={12} stroke={2}/> ES / EN</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6, opacity: 0.6 }}>ID: {meta['id-exp']?.[0] || 'N/A'}</span>
               </div>
 
-              {/* Tags */}
-              <div style={{ display: 'flex', gap: 6, marginTop: 14, flexWrap: 'wrap' }}>
-                {(Array.isArray(tour.tags) ? tour.tags : []).map((tag, j) => <span key={j} style={{ fontSize: 11, background: '#f0f7f2', padding: '5px 10px', borderRadius: 6, color: accentDark, fontWeight: 600 }}>{tag}</span>)}
+              <h1 style={{ fontSize: 40, fontWeight: 800, margin: 0, letterSpacing: -1.2, fontFamily: 'Archivo, sans-serif', lineHeight: 1.05, textWrap: 'balance' }} dangerouslySetInnerHTML={{ __html: tour.t }}></h1>
+
+              {/* Bloque destacado de detalles de la reserva */}
+              <div style={{
+                marginTop: 18,
+                padding: '14px 16px',
+                borderRadius: 12,
+                background: '#fff',
+                border: '1px solid rgba(10,10,10,0.08)',
+                boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
+              }}>
+                {/* Dato principal: duración del tour */}
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  fontSize: 15.5,
+                  fontWeight: 700,
+                  color: '#0a1f12',
+                  lineHeight: 1.35,
+                  fontFamily: 'Archivo, Inter, sans-serif',
+                }}>
+                  <span style={{
+                    width: 30, height: 30, borderRadius: 8,
+                    background: 'rgba(31,168,74,0.12)', color: accent,
+                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+                  }} aria-hidden="true">
+                    <window.Icon name="clock" size={16} stroke={2.2}/>
+                  </span>
+                  <span>{durationSentence}</span>
+                </div>
+
+                {/* Detalles clave ampliados: aforo, edad, idiomas, ID */}
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '8px 12px',
+                  marginTop: 12,
+                  paddingTop: 12,
+                  borderTop: '1px solid rgba(10,10,10,0.07)',
+                  fontSize: 14,
+                  fontWeight: 600,
+                  color: '#1f2937',
+                }}>
+                  {SHOW_TOUR_REVIEWS && (
+                    <>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <window.Icon name="star" size={14} color="#F5B700" stroke={0}/> <strong>{tour.rating}</strong> ({tour.rev})
+                      </span>
+                      <span style={{ color: 'rgba(10,10,10,0.2)', fontWeight: 400 }} aria-hidden="true">|</span>
+                    </>
+                  )}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <window.Icon name="users" size={15} color={accent} stroke={2.1}/>
+                    {lang === 'es' ? `Mín. ${pricing.minPax} – Máx. ${pricing.maxPax} personas` : `Min ${pricing.minPax} – Max ${pricing.maxPax} guests`}
+                  </span>
+                  <span style={{ color: 'rgba(10,10,10,0.2)', fontWeight: 400 }} aria-hidden="true">|</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    {lang === 'es' ? 'Edad mín.' : 'Min age'} {meta['edad']?.[0] || '6'}+
+                  </span>
+                  <span style={{ color: 'rgba(10,10,10,0.2)', fontWeight: 400 }} aria-hidden="true">|</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <window.Icon name="globe" size={15} color={accent} stroke={2.1}/> ES / EN
+                  </span>
+                  <span style={{ color: 'rgba(10,10,10,0.2)', fontWeight: 400 }} aria-hidden="true">|</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'rgba(10,10,10,0.58)', fontWeight: 500 }}>
+                    ID: {meta['id-exp']?.[0] || 'N/A'}
+                  </span>
+                </div>
               </div>
 
               {/* Tabs */}
