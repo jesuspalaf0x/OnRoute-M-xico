@@ -765,8 +765,14 @@ const CheckoutPage = ({ lang, setPage }) => {
 
   const booking = window._bookingParams || {};
   const tour = booking.tour || { t: 'Tour o Traslado', loc: 'Riviera Maya', price: '0', img: null };
-  const pax = booking.pax || 2;
-  const date = booking.date || new Date().toISOString().split('T')[0];
+  const pax = Math.max(2, booking.pax || 2);
+  const date = booking.date || (window.getTodayLocalISO ? window.getTodayLocalISO() : new Date().toISOString().split('T')[0]);
+  const formattedDate = booking.formattedDate || (window.formatBookingDate ? window.formatBookingDate(date, lang) : date);
+  const roundTrip = booking.roundTrip !== undefined ? !!booking.roundTrip : true;
+  const tripTypeLabel = booking.tripTypeLabel || (roundTrip
+    ? (lang === 'es' ? 'Tour completo (ida y vuelta)' : 'Full tour (round trip)')
+    : (lang === 'es' ? 'Solo servicio de ida' : 'One-way service only'));
+  const unitPrice = booking.unitPrice || (pax > 0 ? (booking.total || 0) / pax : 0);
   const subtotal = booking.total || 0;
   const serviceFees = subtotal * 0.05; // 5% fee example
   const taxes = subtotal * 0.16; // 16% IVA
@@ -795,6 +801,7 @@ const CheckoutPage = ({ lang, setPage }) => {
         tour_title: tour.t,
         pax: pax,
         date: date,
+        trip_type: roundTrip ? 'round_trip' : 'one_way',
         total: Number(total.toFixed(2)) // Forzamos 2 decimales estrictos en JavaScript
       };
 
@@ -921,7 +928,12 @@ const CheckoutPage = ({ lang, setPage }) => {
                 )}
                 <div style={{ fontSize: 10, color: '#0F6B2E', fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase', marginBottom: 4 }}>{tour.loc}</div>
                 <div style={{ fontSize: 15, fontWeight: 700, fontFamily: 'Archivo, sans-serif', letterSpacing: -0.2 }} dangerouslySetInnerHTML={{ __html: tour.t }}></div>
-                <div style={{ fontSize: 11, color: 'rgba(10,10,10,0.6)', marginTop: 6 }}>{date} · {pax} pax</div>
+                <div style={{ fontSize: 11.5, color: 'rgba(10,10,10,0.68)', marginTop: 6 }}>
+                  {formattedDate} · {pax} {lang === 'es' ? 'personas' : 'guests'}
+                </div>
+                <div style={{ fontSize: 11, color: '#0F6B2E', fontWeight: 700, marginTop: 4 }}>
+                  {tripTypeLabel}{unitPrice > 0 ? ` · ${formatMoney(unitPrice)} MXN / ${lang === 'es' ? 'persona' : 'pp'}` : ''}
+                </div>
                 <div style={{ borderTop: '1px dashed rgba(10,10,10,0.12)', margin: '16px 0 12px' }} />
                 {[
                   [lang === 'es' ? 'Servicio' : 'Service', formatMoney(subtotal)],

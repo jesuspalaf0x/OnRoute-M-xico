@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: OnRoute México - Tours y Actividades (Reemplazo seguro de JetEngine)
- * Description: Registra de forma nativa el tipo de contenido Tours y Actividades, sus taxonomías, metaboxes y campo REST mis_datos sin depender de JetEngine.
- * Version: 1.3.0
+ * Description: Registra de forma nativa el tipo de contenido Tours y Actividades, sus taxonomías, metaboxes, tabulador de tarifas dinámicas (CSV) y campo REST mis_datos sin depender de JetEngine.
+ * Version: 1.4.0
  * Author: OnRoute México
  */
 
@@ -80,6 +80,126 @@ function onroute_sanitize_checkbox_map( $value ) {
     return $clean;
 }
 
+function onroute_parse_money_number( $raw ) {
+    if ( $raw === null || $raw === '' ) {
+        return null;
+    }
+    if ( is_int( $raw ) || is_float( $raw ) ) {
+        return $raw > 0 ? round( (float) $raw, 2 ) : null;
+    }
+    $str = preg_replace( '/[^0-9.,-]/', '', (string) $raw );
+    if ( $str === '' ) {
+        return null;
+    }
+    // Si tiene comas y puntos, asumimos coma como separador de miles
+    if ( strpos( $str, ',' ) !== false && strpos( $str, '.' ) !== false ) {
+        $str = str_replace( ',', '', $str );
+    } elseif ( strpos( $str, ',' ) !== false ) {
+        // Si solo hay coma y 2 dígitos al final (ej. 3166,67), tratar como decimal; si no, como miles
+        if ( preg_match( '/,\d{1,2}$/', $str ) ) {
+            $str = str_replace( ',', '.', $str );
+        } else {
+            $str = str_replace( ',', '', $str );
+        }
+    }
+    if ( ! is_numeric( $str ) ) {
+        return null;
+    }
+    $num = round( (float) $str, 2 );
+    return $num > 0 ? $num : null;
+}
+
+function onroute_sanitize_tarifas_dinamicas( $value ) {
+    if ( is_string( $value ) ) {
+        $trimmed = trim( $value );
+        if ( $trimmed === '' ) {
+            return '';
+        }
+        $decoded = json_decode( $trimmed, true );
+        if ( ! is_array( $decoded ) ) {
+            $decoded = json_decode( wp_unslash( $trimmed ), true );
+        }
+        $rows = is_array( $decoded ) ? $decoded : [];
+    } elseif ( is_array( $value ) ) {
+        $rows = $value;
+    } else {
+        return '';
+    }
+
+    $by_pax = [];
+    foreach ( $rows as $row ) {
+        if ( ! is_array( $row ) ) {
+            continue;
+        }
+        $pax = isset( $row['personas'] ) ? absint( $row['personas'] ) : 0;
+        if ( $pax < 1 || $pax > 100 ) {
+            continue;
+        }
+
+        $total_red = onroute_parse_money_number( $row['total_redondo'] ?? null );
+        $pp_red    = onroute_parse_money_number( $row['pp_redondo'] ?? null );
+        $total_ida = onroute_parse_money_number( $row['total_ida'] ?? null );
+        $pp_ida    = onroute_parse_money_number( $row['pp_ida'] ?? null );
+
+        if ( $total_red === null && $pp_red !== null ) {
+            $total_red = round( $pp_red * $pax, 2 );
+        } elseif ( $pp_red === null && $total_red !== null ) {
+            $pp_red = round( $total_red / $pax, 2 );
+        }
+
+        if ( $total_ida === null && $pp_ida !== null ) {
+            $total_ida = round( $pp_ida * $pax, 2 );
+        } elseif ( $pp_ida === null && $total_ida !== null ) {
+            $pp_ida = round( $total_ida / $pax, 2 );
+        }
+
+        if ( $total_red === null && $total_ida === null ) {
+            continue;
+        }
+
+        $by_pax[ $pax ] = [
+            'personas'      => $pax,
+            'total_redondo' => $total_red,
+            'pp_redondo'    => $pp_red,
+            'total_ida'     => $total_ida,
+            'pp_ida'        => $pp_ida,
+        ];
+    }
+
+    if ( empty( $by_pax ) ) {
+        return '';
+    }
+
+    ksort( $by_pax, SORT_NUMERIC );
+    return wp_json_encode( array_values( $by_pax ) );
+}
+
+function onroute_get_lowest_pp_from_tarifas( $json, $allow_one_way = true ) {
+    if ( ! is_string( $json ) || trim( $json ) === '' ) {
+        return null;
+    }
+    $rows = json_decode( $json, true );
+    if ( ! is_array( $rows ) ) {
+        return null;
+    }
+    $min = null;
+    foreach ( $rows as $row ) {
+        $candidates = [];
+        if ( ! empty( $row['pp_redondo'] ) && is_numeric( $row['pp_redondo'] ) ) {
+            $candidates[] = (float) $row['pp_redondo'];
+        }
+        if ( $allow_one_way && ! empty( $row['pp_ida'] ) && is_numeric( $row['pp_ida'] ) ) {
+            $candidates[] = (float) $row['pp_ida'];
+        }
+        foreach ( $candidates as $c ) {
+            if ( $c > 0 && ( $min === null || $c < $min ) ) {
+                $min = $c;
+            }
+        }
+    }
+    return $min !== null ? number_format( $min, 2, '.', '' ) : null;
+}
+
 add_action( 'init', function () {
     $auth_cb = function ( $allowed, $meta_key, $post_id ) {
         return $post_id ? current_user_can( 'edit_post', $post_id ) : current_user_can( 'edit_posts' );
@@ -93,6 +213,9 @@ add_action( 'init', function () {
         'hr-de-inicio',
         'tipo-de-actividad',
         'num-personas',
+        'min-personas',
+        'permite-solo-ida',
+        'redondo-por-defecto',
         'edad',
         'imagen',
     ];
@@ -109,6 +232,15 @@ add_action( 'init', function () {
             'auth_callback'     => $auth_cb,
         ] );
     }
+
+    register_post_meta( 'tours-y-actividades', 'tarifas-dinamicas', [
+        'single'            => true,
+        'type'              => 'string',
+        'default'           => '',
+        'show_in_rest'      => true,
+        'sanitize_callback' => 'onroute_sanitize_tarifas_dinamicas',
+        'auth_callback'     => $auth_cb,
+    ] );
 
     for ( $i = 1; $i <= 9; $i++ ) {
         register_post_meta( 'tours-y-actividades', "itinerario-de-horario-$i", [
@@ -219,7 +351,8 @@ add_action( 'rest_after_insert_tours-y-actividades', function ( $post ) {
 
     $allowed_text_keys = [
         'id-exp', 'precio', 'ubicacion', 'duracion-del-recorrido',
-        'hr-de-inicio', 'tipo-de-actividad', 'num-personas', 'edad', 'imagen',
+        'hr-de-inicio', 'tipo-de-actividad', 'num-personas', 'min-personas',
+        'permite-solo-ida', 'redondo-por-defecto', 'edad', 'imagen',
         'horario-1', 'horario-2', 'horario-3', 'horario-4', 'horario-5',
         'horario-6', 'horario-7', 'horario-8', 'horario-9',
     ];
@@ -236,7 +369,17 @@ add_action( 'rest_after_insert_tours-y-actividades', function ( $post ) {
 
     if ( isset( $payload['meta'] ) && is_array( $payload['meta'] ) ) {
         foreach ( $payload['meta'] as $key => $val ) {
-            if ( in_array( $key, $allowed_text_keys, true ) ) {
+            if ( $key === 'tarifas-dinamicas' ) {
+                $sanitized_tarifas = onroute_sanitize_tarifas_dinamicas( $val );
+                update_post_meta( $post->ID, 'tarifas-dinamicas', $sanitized_tarifas );
+                if ( $sanitized_tarifas !== '' && ! isset( $payload['meta']['precio'] ) ) {
+                    $allow_ow = ( $payload['meta']['permite-solo-ida'] ?? get_post_meta( $post->ID, 'permite-solo-ida', true ) ) !== 'false';
+                    $lowest   = onroute_get_lowest_pp_from_tarifas( $sanitized_tarifas, $allow_ow );
+                    if ( $lowest !== null ) {
+                        update_post_meta( $post->ID, 'precio', $lowest );
+                    }
+                }
+            } elseif ( in_array( $key, $allowed_text_keys, true ) ) {
                 update_post_meta( $post->ID, $key, sanitize_text_field( (string) $val ) );
             } elseif ( in_array( $key, $allowed_textarea_keys, true ) ) {
                 update_post_meta( $post->ID, $key, sanitize_textarea_field( (string) $val ) );
@@ -277,7 +420,17 @@ add_action( 'rest_after_insert_tours-y-actividades', function ( $post ) {
  * 3. Metabox nativo y seguro en wp-admin para editar precios, horarios, galería e inclusiones
  */
 add_action( 'add_meta_boxes', function () {
-    // Evitar duplicar si JetEngine aún está activo durante la transición
+    // Tabulador dinámico siempre disponible en "Tours y Actividades"
+    add_meta_box(
+        'onroute_tour_tarifas',
+        'Tabulador de Tarifas Dinámicas y Carga CSV (OnRoute)',
+        'onroute_render_tarifas_metabox',
+        'tours-y-actividades',
+        'normal',
+        'high'
+    );
+
+    // Evitar duplicar datos generales si JetEngine aún está activo durante la transición
     if ( class_exists( 'Jet_Engine' ) ) {
         return;
     }
@@ -291,6 +444,529 @@ add_action( 'add_meta_boxes', function () {
         'high'
     );
 } );
+
+function onroute_render_tarifas_metabox( $post ) {
+    wp_nonce_field( 'onroute_tarifas_save', 'onroute_tarifas_nonce' );
+
+    $min_personas_raw = get_post_meta( $post->ID, 'min-personas', true );
+    $min_personas     = ( is_numeric( $min_personas_raw ) && (int) $min_personas_raw >= 2 ) ? (int) $min_personas_raw : 2;
+
+    $permite_solo_ida_raw = get_post_meta( $post->ID, 'permite-solo-ida', true );
+    $permite_solo_ida     = ( $permite_solo_ida_raw === '' ) ? true : ( $permite_solo_ida_raw === 'true' || $permite_solo_ida_raw === '1' );
+
+    $redondo_defecto_raw = get_post_meta( $post->ID, 'redondo-por-defecto', true );
+    $redondo_defecto     = ( $redondo_defecto_raw === '' ) ? true : ( $redondo_defecto_raw === 'true' || $redondo_defecto_raw === '1' );
+
+    $tarifas_raw  = get_post_meta( $post->ID, 'tarifas-dinamicas', true );
+    $tarifas_json = onroute_sanitize_tarifas_dinamicas( is_string( $tarifas_raw ) ? $tarifas_raw : '' );
+    if ( $tarifas_json === '' ) {
+        $tarifas_json = '[]';
+    }
+    ?>
+    <style>
+      .onr-tarifas-wrap { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+      .onr-tarifas-policy { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; background: #f6faf7; border: 1px solid #cce5d3; border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; align-items: center; }
+      .onr-tarifas-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+      .onr-tarifas-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .onr-tarifas-table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #dcdcde; border-radius: 6px; overflow: hidden; }
+      .onr-tarifas-table th { background: #f0f0f1; text-align: left; padding: 8px 10px; font-size: 12px; font-weight: 600; color: #1d2327; border-bottom: 1px solid #dcdcde; }
+      .onr-tarifas-table td { padding: 6px 8px; border-bottom: 1px solid #f0f0f1; vertical-align: middle; }
+      .onr-tarifas-table input[type="number"] { width: 100%; min-width: 82px; padding: 5px 7px; }
+      .onr-tarifas-summary { margin-top: 10px; padding: 9px 12px; background: #f0f7f2; border-left: 4px solid #1FA84A; border-radius: 4px; font-size: 12px; color: #0F6B2E; font-weight: 600; }
+      .onr-tarifas-msg { margin-top: 8px; font-size: 12px; }
+      .onr-tarifas-msg.ok { color: #0F6B2E; }
+      .onr-tarifas-msg.err { color: #b32d2e; }
+    </style>
+
+    <div class="onr-tarifas-wrap" id="onroute-tarifas-app">
+      <div class="onr-tarifas-policy">
+        <div>
+          <label for="onr_min_personas"><strong>Mínimo de personas por reserva</strong></label><br>
+          <input type="number" id="onr_min_personas" name="onr_tarifas_policy[min-personas]" min="2" max="50" value="<?php echo esc_attr( $min_personas ); ?>" style="width:90px;margin-top:4px;">
+          <span class="description" style="display:block;margin-top:3px;">Política OnRoute: mínimo 2 personas por tour.</span>
+        </div>
+        <div>
+          <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;">
+            <input type="checkbox" id="onr_permite_solo_ida" name="onr_tarifas_policy[permite-solo-ida]" value="true" <?php checked( $permite_solo_ida, true ); ?> style="margin-top:2px;">
+            <span><strong>Ofrecer opción "Solo servicio de ida"</strong><br><span class="description">Permite al usuario desmarcar viaje redondo y ver tarifa solo ida.</span></span>
+          </label>
+        </div>
+        <div>
+          <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;">
+            <input type="checkbox" id="onr_redondo_defecto" name="onr_tarifas_policy[redondo-por-defecto]" value="true" <?php checked( $redondo_defecto, true ); ?> style="margin-top:2px;">
+            <span><strong>Preseleccionar "Viaje redondo"</strong><br><span class="description">Marca por defecto el check de tour completo ida y vuelta.</span></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="onr-tarifas-toolbar">
+        <div class="onr-tarifas-actions">
+          <label class="button button-primary" style="cursor:pointer;">
+            Subir archivo CSV
+            <input type="file" id="onr_csv_upload" accept=".csv,text/csv" style="display:none;">
+          </label>
+          <button type="button" class="button" id="onr_download_template">Descargar plantilla CSV</button>
+          <button type="button" class="button" id="onr_add_tier">+ Agregar fila</button>
+          <button type="button" class="button" id="onr_clear_tiers" style="color:#b32d2e;">Limpiar tabla</button>
+        </div>
+        <span class="description">Compatible con CSV de Holbox o plantilla estándar OnRoute (MXN).</span>
+      </div>
+
+      <table class="onr-tarifas-table">
+        <thead>
+          <tr>
+            <th style="width:90px;">Personas</th>
+            <th>Total Viaje Redondo (MXN)</th>
+            <th>Por Persona Redondo (MXN)</th>
+            <th>Total Solo Ida (MXN)</th>
+            <th>Por Persona Solo Ida (MXN)</th>
+            <th style="width:48px;text-align:center;">Quitar</th>
+          </tr>
+        </thead>
+        <tbody id="onr_tarifas_tbody"></tbody>
+      </table>
+
+      <div id="onr_tarifas_summary" class="onr-tarifas-summary"></div>
+      <div id="onr_tarifas_msg" class="onr-tarifas-msg" aria-live="polite"></div>
+
+      <textarea id="onr_tarifas_json" name="onr_tarifas_json" style="display:none;"><?php echo esc_textarea( $tarifas_json ); ?></textarea>
+    </div>
+
+    <script>
+    (function() {
+      const jsonInput = document.getElementById('onr_tarifas_json');
+      const tbody = document.getElementById('onr_tarifas_tbody');
+      const summaryEl = document.getElementById('onr_tarifas_summary');
+      const msgEl = document.getElementById('onr_tarifas_msg');
+      const csvInput = document.getElementById('onr_csv_upload');
+      const addBtn = document.getElementById('onr_add_tier');
+      const clearBtn = document.getElementById('onr_clear_tiers');
+      const tplBtn = document.getElementById('onr_download_template');
+      const allowOneWayEl = document.getElementById('onr_permite_solo_ida');
+
+      if (!jsonInput || !tbody) return;
+
+      let rows = [];
+      try {
+        const parsed = JSON.parse(jsonInput.value || '[]');
+        if (Array.isArray(parsed)) rows = parsed;
+      } catch (e) {
+        rows = [];
+      }
+
+      function round2(n) {
+        return Math.round((n + Number.EPSILON) * 100) / 100;
+      }
+
+      function parseNum(raw) {
+        if (raw === null || raw === undefined || raw === '') return null;
+        let s = String(raw).trim().replace(/[^0-9.,-]/g, '');
+        if (!s) return null;
+        if (s.includes(',') && s.includes('.')) {
+          s = s.replace(/,/g, '');
+        } else if (s.includes(',')) {
+          s = /,\d{1,2}$/.test(s) ? s.replace(',', '.') : s.replace(/,/g, '');
+        }
+        const n = parseFloat(s);
+        return Number.isFinite(n) && n > 0 ? round2(n) : null;
+      }
+
+      function formatMXN(n) {
+        return '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+
+      function syncJSON() {
+        const clean = rows
+          .map(r => ({
+            personas: parseInt(r.personas, 10) || 0,
+            total_redondo: parseNum(r.total_redondo),
+            pp_redondo: parseNum(r.pp_redondo),
+            total_ida: parseNum(r.total_ida),
+            pp_ida: parseNum(r.pp_ida),
+          }))
+          .filter(r => r.personas >= 1 && (r.total_redondo !== null || r.pp_redondo !== null || r.total_ida !== null || r.pp_ida !== null))
+          .map(r => {
+            if (r.total_redondo === null && r.pp_redondo !== null) r.total_redondo = round2(r.pp_redondo * r.personas);
+            if (r.pp_redondo === null && r.total_redondo !== null) r.pp_redondo = round2(r.total_redondo / r.personas);
+            if (r.total_ida === null && r.pp_ida !== null) r.total_ida = round2(r.pp_ida * r.personas);
+            if (r.pp_ida === null && r.total_ida !== null) r.pp_ida = round2(r.total_ida / r.personas);
+            return r;
+          })
+          .sort((a, b) => a.personas - b.personas);
+
+        jsonInput.value = clean.length ? JSON.stringify(clean) : '';
+        updateSummary(clean);
+      }
+
+      function updateSummary(clean) {
+        if (!clean.length) {
+          summaryEl.textContent = 'Sin tabulador dinámico cargado. El tour usará el "Precio base MXN" de Datos del Tour.';
+          return;
+        }
+        const minPax = clean[0].personas;
+        const maxPax = clean[clean.length - 1].personas;
+        const allowOW = allowOneWayEl ? allowOneWayEl.checked : true;
+        let lowest = null;
+        clean.forEach(r => {
+          if (r.pp_redondo && (lowest === null || r.pp_redondo < lowest)) lowest = r.pp_redondo;
+          if (allowOW && r.pp_ida && (lowest === null || r.pp_ida < lowest)) lowest = r.pp_ida;
+        });
+        summaryEl.textContent =
+          'Tabulador activo: ' + clean.length + ' niveles (' + minPax + ' a ' + maxPax + ' personas)' +
+          (lowest ? ' · Tarifa mínima visible ("Desde"): ' + formatMXN(lowest) + ' MXN / persona.' : '.');
+      }
+
+      function setMsg(text, ok) {
+        msgEl.textContent = text;
+        msgEl.className = 'onr-tarifas-msg ' + (ok ? 'ok' : 'err');
+      }
+
+      function render() {
+        tbody.innerHTML = '';
+        if (!rows.length) {
+          const tr = document.createElement('tr');
+          tr.innerHTML = '<td colspan="6" style="text-align:center;color:#646970;padding:16px;">Aún no hay filas. Sube un archivo <strong>.csv</strong> o haz clic en <strong>+ Agregar fila</strong>.</td>';
+          tbody.appendChild(tr);
+          syncJSON();
+          return;
+        }
+
+        rows.forEach((row, idx) => {
+          const tr = document.createElement('tr');
+
+          const fields = [
+            { key: 'personas', step: '1', min: '1', placeholder: '2' },
+            { key: 'total_redondo', step: '0.01', min: '0', placeholder: '9500.00' },
+            { key: 'pp_redondo', step: '0.01', min: '0', placeholder: '4750.00' },
+            { key: 'total_ida', step: '0.01', min: '0', placeholder: '6900.00' },
+            { key: 'pp_ida', step: '0.01', min: '0', placeholder: '3450.00' },
+          ];
+
+          const inputs = {};
+          fields.forEach(f => {
+            const td = document.createElement('td');
+            const inp = document.createElement('input');
+            inp.type = 'number';
+            inp.step = f.step;
+            inp.min = f.min;
+            inp.placeholder = f.placeholder;
+            inp.value = row[f.key] !== null && row[f.key] !== undefined ? row[f.key] : '';
+            inp.addEventListener('input', function() {
+              const val = inp.value;
+              if (f.key === 'personas') {
+                const p = parseInt(val, 10) || 0;
+                row.personas = p;
+                if (p > 0) {
+                  if (parseNum(row.total_redondo)) {
+                    row.pp_redondo = round2(parseNum(row.total_redondo) / p);
+                    inputs.pp_redondo.value = row.pp_redondo;
+                  }
+                  if (parseNum(row.total_ida)) {
+                    row.pp_ida = round2(parseNum(row.total_ida) / p);
+                    inputs.pp_ida.value = row.pp_ida;
+                  }
+                }
+              } else if (f.key === 'total_redondo') {
+                row.total_redondo = val === '' ? null : parseFloat(val);
+                const p = parseInt(row.personas, 10) || 0;
+                if (p > 0 && parseNum(row.total_redondo)) {
+                  row.pp_redondo = round2(parseNum(row.total_redondo) / p);
+                  inputs.pp_redondo.value = row.pp_redondo;
+                }
+              } else if (f.key === 'pp_redondo') {
+                row.pp_redondo = val === '' ? null : parseFloat(val);
+                const p = parseInt(row.personas, 10) || 0;
+                if (p > 0 && parseNum(row.pp_redondo)) {
+                  row.total_redondo = round2(parseNum(row.pp_redondo) * p);
+                  inputs.total_redondo.value = row.total_redondo;
+                }
+              } else if (f.key === 'total_ida') {
+                row.total_ida = val === '' ? null : parseFloat(val);
+                const p = parseInt(row.personas, 10) || 0;
+                if (p > 0 && parseNum(row.total_ida)) {
+                  row.pp_ida = round2(parseNum(row.total_ida) / p);
+                  inputs.pp_ida.value = row.pp_ida;
+                }
+              } else if (f.key === 'pp_ida') {
+                row.pp_ida = val === '' ? null : parseFloat(val);
+                const p = parseInt(row.personas, 10) || 0;
+                if (p > 0 && parseNum(row.pp_ida)) {
+                  row.total_ida = round2(parseNum(row.pp_ida) * p);
+                  inputs.total_ida.value = row.total_ida;
+                }
+              }
+              syncJSON();
+            });
+            inputs[f.key] = inp;
+            td.appendChild(inp);
+            tr.appendChild(td);
+          });
+
+          const tdDel = document.createElement('td');
+          tdDel.style.textAlign = 'center';
+          const btnDel = document.createElement('button');
+          btnDel.type = 'button';
+          btnDel.className = 'button button-small';
+          btnDel.textContent = '×';
+          btnDel.title = 'Eliminar fila';
+          btnDel.addEventListener('click', function() {
+            rows.splice(idx, 1);
+            render();
+          });
+          tdDel.appendChild(btnDel);
+          tr.appendChild(tdDel);
+          tbody.appendChild(tr);
+        });
+
+        syncJSON();
+      }
+
+      // Parser CSV robusto (soporta comillas, UTF-8 BOM, coma o punto y coma)
+      function parseCSVLines(text) {
+        const cleanText = text.replace(/^\uFEFF/, '');
+        const firstLine = cleanText.split(/\r?\n/)[0] || '';
+        const sep = (firstLine.split(';').length > firstLine.split(',').length) ? ';' : ',';
+        const lines = [];
+        let cur = [];
+        let field = '';
+        let inQuotes = false;
+
+        for (let i = 0; i < cleanText.length; i++) {
+          const ch = cleanText[i];
+          const next = cleanText[i + 1];
+          if (inQuotes) {
+            if (ch === '"' && next === '"') {
+              field += '"';
+              i++;
+            } else if (ch === '"') {
+              inQuotes = false;
+            } else {
+              field += ch;
+            }
+          } else {
+            if (ch === '"') {
+              inQuotes = true;
+            } else if (ch === sep) {
+              cur.push(field.trim());
+              field = '';
+            } else if (ch === '\n' || ch === '\r') {
+              if (ch === '\r' && next === '\n') i++;
+              cur.push(field.trim());
+              if (cur.some(c => c !== '')) lines.push(cur);
+              cur = [];
+              field = '';
+            } else {
+              field += ch;
+            }
+          }
+        }
+        cur.push(field.trim());
+        if (cur.some(c => c !== '')) lines.push(cur);
+        return lines;
+      }
+
+      function normalizeHeader(h) {
+        return String(h || '')
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+      }
+
+      function importCSVText(text) {
+        const matrix = parseCSVLines(text);
+        if (matrix.length < 2) {
+          setMsg('El archivo CSV está vacío o solo contiene encabezados.', false);
+          return;
+        }
+        const headers = matrix[0].map(normalizeHeader);
+
+        const idxPax = headers.findIndex(h => h === 'personas' || h.includes('persona') && !h.includes('por persona') || h === 'pax' || h.includes('pasajeros'));
+        const idxTotalRed = headers.findIndex(h =>
+          (h.includes('total') && (h.includes('con regreso') || h.includes('redondo') || h.includes('ida y vuelta') || h.includes('round'))) ||
+          h === 'total_redondo'
+        );
+        const idxPpRed = headers.findIndex(h =>
+          ((h.includes('por persona') || h.includes('pp') || h.includes('unitario')) && (h.includes('con regreso') || h.includes('redondo') || h.includes('ida y vuelta') || h.includes('round'))) ||
+          h === 'pp_redondo' || h === 'por_persona_redondo'
+        );
+        const idxTotalIda = headers.findIndex(h =>
+          (h.includes('total') && (h.includes('sin regreso') || h.includes('solo ida') || h.includes('_ida') || h.includes('one way') || (h.includes('ida') && !h.includes('vuelta')))) ||
+          h === 'total_ida'
+        );
+        const idxPpIda = headers.findIndex(h =>
+          ((h.includes('por persona') || h.includes('pp') || h.includes('unitario')) && (h.includes('sin regreso') || h.includes('solo ida') || h.includes('_ida') || h.includes('one way') || (h.includes('ida') && !h.includes('vuelta')))) ||
+          h === 'pp_ida' || h === 'por_persona_ida'
+        );
+
+        const colPax = idxPax !== -1 ? idxPax : 0;
+        const imported = [];
+
+        for (let r = 1; r < matrix.length; r++) {
+          const line = matrix[r];
+          const pax = parseInt(String(line[colPax] || '').replace(/[^0-9]/g, ''), 10);
+          if (!pax || pax < 1) continue;
+
+          let totalRed = idxTotalRed !== -1 ? parseNum(line[idxTotalRed]) : null;
+          let ppRed = idxPpRed !== -1 ? parseNum(line[idxPpRed]) : null;
+          let totalIda = idxTotalIda !== -1 ? parseNum(line[idxTotalIda]) : null;
+          let ppIda = idxPpIda !== -1 ? parseNum(line[idxPpIda]) : null;
+
+          // Fallback para CSV simple de 2 o 3 columnas: Personas, Redondo, Solo Ida
+          if (idxTotalRed === -1 && idxPpRed === -1 && line.length >= 2) {
+            ppRed = parseNum(line[1]);
+          }
+          if (idxTotalIda === -1 && idxPpIda === -1 && line.length >= 3) {
+            ppIda = parseNum(line[2]);
+          }
+
+          if (totalRed === null && ppRed !== null) totalRed = round2(ppRed * pax);
+          if (ppRed === null && totalRed !== null) ppRed = round2(totalRed / pax);
+          if (totalIda === null && ppIda !== null) totalIda = round2(ppIda * pax);
+          if (ppIda === null && totalIda !== null) ppIda = round2(totalIda / pax);
+
+          if (totalRed === null && totalIda === null) continue;
+
+          imported.push({
+            personas: pax,
+            total_redondo: totalRed,
+            pp_redondo: ppRed,
+            total_ida: totalIda,
+            pp_ida: ppIda,
+          });
+        }
+
+        if (!imported.length) {
+          setMsg('No se encontraron filas válidas en el CSV. Descarga la plantilla CSV para ver el formato esperado.', false);
+          return;
+        }
+
+        rows = imported.sort((a, b) => a.personas - b.personas);
+        render();
+
+        // Sincronizar también máximo de personas y mínimo si aplica
+        const maxInput = document.getElementById('onr_num-personas');
+        if (maxInput && rows.length) {
+          maxInput.value = String(rows[rows.length - 1].personas);
+        }
+        const hasOneWay = rows.some(r => r.total_ida !== null || r.pp_ida !== null);
+        if (allowOneWayEl) {
+          allowOneWayEl.checked = hasOneWay;
+        }
+        setMsg('CSV importado correctamente: ' + rows.length + ' niveles de tarifa cargados. Guarda o actualiza el tour para publicar los cambios.', true);
+      }
+
+      if (csvInput) {
+        csvInput.addEventListener('change', function(e) {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = function(ev) {
+            importCSVText(String(ev.target.result || ''));
+            csvInput.value = '';
+          };
+          reader.readAsText(file, 'UTF-8');
+        });
+      }
+
+      if (addBtn) {
+        addBtn.addEventListener('click', function() {
+          const nextPax = rows.length ? (Math.max(...rows.map(r => parseInt(r.personas, 10) || 0)) + 1) : 2;
+          rows.push({ personas: nextPax, total_redondo: null, pp_redondo: null, total_ida: null, pp_ida: null });
+          render();
+        });
+      }
+
+      if (clearBtn) {
+        clearBtn.addEventListener('click', function() {
+          if (!rows.length || window.confirm('¿Limpiar todas las filas del tabulador?')) {
+            rows = [];
+            render();
+            setMsg('Tabulador limpiado. Guarda el tour para aplicar.', true);
+          }
+        });
+      }
+
+      if (tplBtn) {
+        tplBtn.addEventListener('click', function() {
+          const csvContent = [
+            'Personas,Total viaje redondo (MXN),Por persona viaje redondo (MXN),Total solo ida (MXN),Por persona solo ida (MXN)',
+            '2,9500.00,4750.00,6900.00,3450.00',
+            '3,9500.00,3166.67,6900.00,2300.00',
+            '4,9500.00,2375.00,6900.00,1725.00',
+            '5,10000.00,2000.00,7400.00,1480.00',
+            '6,10000.00,1666.67,7400.00,1233.33',
+          ].join('\n');
+          const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'plantilla-tarifas-onroute.csv';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        });
+      }
+
+      if (allowOneWayEl) {
+        allowOneWayEl.addEventListener('change', syncJSON);
+      }
+
+      render();
+    })();
+    </script>
+    <?php
+}
+
+add_action( 'save_post_tours-y-actividades', function ( $post_id ) {
+    if ( ! isset( $_POST['onroute_tarifas_nonce'] ) || ! wp_verify_nonce( $_POST['onroute_tarifas_nonce'], 'onroute_tarifas_save' ) ) {
+        return;
+    }
+    if ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) {
+        return;
+    }
+    if ( ! current_user_can( 'edit_post', $post_id ) ) {
+        return;
+    }
+
+    $policy = isset( $_POST['onr_tarifas_policy'] ) && is_array( $_POST['onr_tarifas_policy'] ) ? $_POST['onr_tarifas_policy'] : [];
+
+    $min_pax = isset( $policy['min-personas'] ) ? absint( $policy['min-personas'] ) : 2;
+    if ( $min_pax < 2 ) {
+        $min_pax = 2;
+    }
+    update_post_meta( $post_id, 'min-personas', (string) $min_pax );
+
+    $allow_one_way = ! empty( $policy['permite-solo-ida'] );
+    update_post_meta( $post_id, 'permite-solo-ida', $allow_one_way ? 'true' : 'false' );
+
+    $default_round = ! empty( $policy['redondo-por-defecto'] );
+    update_post_meta( $post_id, 'redondo-por-defecto', $default_round ? 'true' : 'false' );
+
+    $raw_json  = isset( $_POST['onr_tarifas_json'] ) ? wp_unslash( $_POST['onr_tarifas_json'] ) : '';
+    $sanitized = onroute_sanitize_tarifas_dinamicas( $raw_json );
+    update_post_meta( $post_id, 'tarifas-dinamicas', $sanitized );
+
+    // Mantener `precio` sincronizado con la tarifa "Desde" cuando existe tabulador dinámico
+    if ( $sanitized !== '' ) {
+        $lowest = onroute_get_lowest_pp_from_tarifas( $sanitized, $allow_one_way );
+        if ( $lowest !== null ) {
+            update_post_meta( $post_id, 'precio', $lowest );
+        }
+        $decoded_rows = json_decode( $sanitized, true );
+        if ( is_array( $decoded_rows ) && ! empty( $decoded_rows ) ) {
+            $max_row = end( $decoded_rows );
+            if ( ! empty( $max_row['personas'] ) ) {
+                $existing_max = get_post_meta( $post_id, 'num-personas', true );
+                if ( $existing_max === '' ) {
+                    update_post_meta( $post_id, 'num-personas', (string) absint( $max_row['personas'] ) );
+                }
+            }
+        }
+    }
+}, 20 );
 
 function onroute_get_checkbox_options() {
     return [
@@ -335,7 +1011,7 @@ function onroute_render_tour_metabox( $post ) {
 
     $fields = [
         'id-exp'                 => 'ID de experiencia (ej. EXP-A004)',
-        'precio'                 => 'Precio MXN (ej. 995.00)',
+        'precio'                 => 'Precio base MXN (respaldo si no hay tabulador)',
         'ubicacion'              => 'Ubicación (ej. Valladolid, Yucatán.)',
         'duracion-del-recorrido' => 'Duración (ej. 07:30)',
         'hr-de-inicio'           => 'Hora de inicio (ej. 8:30 a.m.)',

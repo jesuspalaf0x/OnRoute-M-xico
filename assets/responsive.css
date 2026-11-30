@@ -100,3 +100,113 @@
   .tour-gallery-grid { grid-template-columns: 1fr !important; grid-template-rows: 1fr !important; height: 260px !important; }
   .tour-gallery-grid > div:not(:first-child) { display: none !important; }
 }
+
+/* Booking box controls: accessible custom date display & checkbox */
+:root {
+  --onr-icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'></polyline></svg>");
+}
+
+.onr-date-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(10, 10, 10, 0.22);
+  background: #fff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.onr-date-field:hover {
+  border-color: #1FA84A;
+}
+.onr-date-field:has(input:focus-visible) {
+  outline: 2px solid #0F6B2E;
+  outline-offset: 2px;
+  border-color: #0F6B2E;
+}
+.onr-date-field.is-invalid {
+  border-color: #dc2626;
+  background: #fef2f2;
+}
+.onr-date-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+}
+
+.onr-check-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-block-size: 44px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(10, 10, 10, 0.14);
+  background: #fafafa;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.onr-check-card:hover {
+  border-color: #1FA84A;
+}
+.onr-check-card:has(.onr-checkbox:checked) {
+  border-color: #1FA84A;
+  background: #f0f9f3;
+}
+.onr-checkbox {
+  --checkbox-size: 1.25em;
+  --checkbox-icon-size: 0.72em;
+  appearance: none;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-content: center;
+  inline-size: var(--checkbox-size);
+  aspect-ratio: 1;
+  margin: 2px 0 0 0;
+  border-radius: 5px;
+  border: 2px solid #525252;
+  background: #fff;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.onr-checkbox::before {
+  content: "";
+  inline-size: var(--checkbox-icon-size);
+  aspect-ratio: 1;
+  background-color: #fff;
+  mask: var(--onr-icon-check) no-repeat center / contain;
+  -webkit-mask: var(--onr-icon-check) no-repeat center / contain;
+  scale: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .onr-checkbox::before {
+    transition: scale 150ms ease;
+  }
+}
+@media (forced-colors: active) {
+  .onr-checkbox::before {
+    background-color: CanvasText;
+  }
+}
+.onr-checkbox:checked {
+  background: #1FA84A;
+  border-color: #0F6B2E;
+}
+.onr-checkbox:checked::before {
+  scale: 1;
+}
+.onr-checkbox:focus-visible {
+  outline: 2px solid #0F6B2E;
+  outline-offset: 2px;
+}
+.onr-checkbox:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}

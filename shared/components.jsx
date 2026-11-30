@@ -308,6 +308,248 @@ const Booker = ({ t, variant = 'card', accent = '#1FA84A' }) => {
   );
 };
 
+// Helpers compartidos: fechas sin desfase horario + motor de tarifas dinámicas de tours
+const ES_MONTHS = [
+  'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+];
+const EN_MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+const formatMXN = (val) => {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return '$0.00';
+  return '$' + num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+
+const getTodayLocalISO = () => {
+  if (typeof globalThis.Temporal !== 'undefined' && globalThis.Temporal?.Now?.plainDateISO) {
+    try {
+      return globalThis.Temporal.Now.plainDateISO().toString();
+    } catch (e) {}
+  }
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const parsePlainCalendarDate = (isoDate) => {
+  if (!isoDate || typeof isoDate !== 'string') return null;
+  const trimmed = isoDate.trim();
+  if (typeof globalThis.Temporal !== 'undefined' && globalThis.Temporal?.PlainDate?.from) {
+    try {
+      const pd = globalThis.Temporal.PlainDate.from(trimmed);
+      return { year: pd.year, month: pd.month, day: pd.day };
+    } catch (e) {}
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) return null;
+  const year = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  const day = parseInt(match[3], 10);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return { year, month, day };
+};
+
+const formatBookingDate = (isoDate, lang = 'es') => {
+  const parts = parsePlainCalendarDate(isoDate);
+  if (!parts) return '';
+  if (lang === 'en') {
+    return `${EN_MONTHS[parts.month - 1]} ${parts.day}`;
+  }
+  return `${parts.day} de ${ES_MONTHS[parts.month - 1]}`;
+};
+
+const parseTourPricing = (meta = {}, fallbackPriceStr = '') => {
+  const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+  const toPosNum = (v) => {
+    if (v === null || v === undefined || v === '') return null;
+    const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/[$,\s]/g, ''));
+    return Number.isFinite(n) && n > 0 ? round2(n) : null;
+  };
+
+  let tiers = [];
+  const rawTarifas = Array.isArray(meta['tarifas-dinamicas']) ? meta['tarifas-dinamicas'][0] : meta['tarifas-dinamicas'];
+  if (rawTarifas) {
+    try {
+      const parsed = typeof rawTarifas === 'string' ? JSON.parse(rawTarifas) : rawTarifas;
+      if (Array.isArray(parsed)) {
+        tiers = parsed
+          .map(r => {
+            const personas = parseInt(r.personas, 10) || 0;
+            let total_redondo = toPosNum(r.total_redondo);
+            let pp_redondo = toPosNum(r.pp_redondo);
+            let total_ida = toPosNum(r.total_ida);
+            let pp_ida = toPosNum(r.pp_ida);
+            if (personas >= 1) {
+              if (total_redondo === null && pp_redondo !== null) total_redondo = round2(pp_redondo * personas);
+              if (pp_redondo === null && total_redondo !== null) pp_redondo = round2(total_redondo / personas);
+              if (total_ida === null && pp_ida !== null) total_ida = round2(pp_ida * personas);
+              if (pp_ida === null && total_ida !== null) pp_ida = round2(total_ida / personas);
+            }
+            return { personas, total_redondo, pp_redondo, total_ida, pp_ida };
+          })
+          .filter(r => r.personas >= 1 && (r.total_redondo !== null || r.total_ida !== null))
+          .sort((a, b) => a.personas - b.personas);
+      }
+    } catch (e) {
+      tiers = [];
+    }
+  }
+
+  const rawMin = Array.isArray(meta['min-personas']) ? meta['min-personas'][0] : meta['min-personas'];
+  const rawMax = Array.isArray(meta['num-personas']) ? meta['num-personas'][0] : meta['num-personas'];
+  const rawAllowOneWay = Array.isArray(meta['permite-solo-ida']) ? meta['permite-solo-ida'][0] : meta['permite-solo-ida'];
+  const rawDefaultRound = Array.isArray(meta['redondo-por-defecto']) ? meta['redondo-por-defecto'][0] : meta['redondo-por-defecto'];
+  const rawBasePrice = Array.isArray(meta.precio) ? meta.precio[0] : meta.precio;
+
+  const hasDynamicTiers = tiers.length > 0;
+  const hasOneWayRates = tiers.some(r => r.total_ida !== null || r.pp_ida !== null);
+  const allowOneWay = rawAllowOneWay !== 'false' && (hasOneWayRates || !hasDynamicTiers);
+  const defaultRoundTrip = rawDefaultRound !== 'false';
+
+  const parsedMin = parseInt(rawMin, 10);
+  const tierMinPax = hasDynamicTiers ? tiers[0].personas : 2;
+  const minPax = Math.max(2, Number.isFinite(parsedMin) ? parsedMin : tierMinPax);
+
+  const parsedMax = parseInt(rawMax, 10);
+  const maxPax = hasDynamicTiers
+    ? Math.max(minPax, tiers[tiers.length - 1].personas)
+    : Math.max(minPax, Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : 12);
+
+  const basePrice = toPosNum(rawBasePrice) || toPosNum(fallbackPriceStr) || 0;
+
+  let lowestPerPerson = null;
+  if (hasDynamicTiers) {
+    tiers.forEach(r => {
+      if (r.pp_redondo && (lowestPerPerson === null || r.pp_redondo < lowestPerPerson)) {
+        lowestPerPerson = r.pp_redondo;
+      }
+      if (allowOneWay && r.pp_ida && (lowestPerPerson === null || r.pp_ida < lowestPerPerson)) {
+        lowestPerPerson = r.pp_ida;
+      }
+    });
+  } else if (basePrice > 0) {
+    lowestPerPerson = basePrice;
+  }
+
+  return {
+    tiers,
+    hasDynamicTiers,
+    hasOneWayRates,
+    allowOneWay,
+    defaultRoundTrip,
+    minPax,
+    maxPax,
+    basePrice,
+    lowestPerPerson,
+    displayFromPrice: lowestPerPerson ? formatMXN(lowestPerPerson) : 'Por cotizar',
+  };
+};
+
+const computeTourPrice = (pricing, pax, roundTrip) => {
+  const safePax = Math.max(pricing.minPax || 2, Number(pax) || 2);
+  if (pricing.hasDynamicTiers && pricing.tiers.length > 0) {
+    let tier = pricing.tiers.find(r => r.personas === safePax);
+    if (!tier) {
+      const lower = pricing.tiers.filter(r => r.personas <= safePax);
+      tier = lower.length ? lower[lower.length - 1] : pricing.tiers[0];
+    }
+
+    const useOneWay = !roundTrip && pricing.allowOneWay && (tier.total_ida !== null || tier.pp_ida !== null);
+    const total = useOneWay
+      ? (tier.total_ida !== null ? tier.total_ida : Math.round(tier.pp_ida * safePax * 100) / 100)
+      : (tier.total_redondo !== null ? tier.total_redondo : Math.round((tier.pp_redondo || 0) * safePax * 100) / 100);
+    const unitPrice = useOneWay
+      ? (tier.pp_ida !== null ? tier.pp_ida : Math.round((total / safePax) * 100) / 100)
+      : (tier.pp_redondo !== null ? tier.pp_redondo : Math.round((total / safePax) * 100) / 100);
+
+    const minTier = pricing.tiers.find(r => r.personas === pricing.minPax) || pricing.tiers[0];
+    const baseModePP = useOneWay ? (minTier.pp_ida || 0) : (minTier.pp_redondo || 0);
+    const savingsPerPerson = baseModePP > unitPrice ? Math.round((baseModePP - unitPrice) * 100) / 100 : 0;
+
+    return {
+      unitPrice,
+      total,
+      tier,
+      isOneWayRate: useOneWay,
+      needsOneWayQuote: !roundTrip && !useOneWay,
+      savingsPerPerson,
+    };
+  }
+
+  const unitPrice = pricing.basePrice || 0;
+  const total = Math.round(unitPrice * safePax * 100) / 100;
+  return {
+    unitPrice,
+    total,
+    tier: null,
+    isOneWayRate: false,
+    needsOneWayQuote: !roundTrip,
+    savingsPerPerson: 0,
+  };
+};
+
+// Campo de fecha accesible con formato legible ("2 de noviembre") y texto cuando está vacío
+const TourDateField = ({ id, value, onChange, lang = 'es', invalid = false, describedBy, accent = '#1FA84A' }) => {
+  const inputRef = React.useRef(null);
+  const formatted = formatBookingDate(value, lang);
+  const placeholder = lang === 'es' ? 'Selecciona una fecha de reserva' : 'Select a booking date';
+  const minDate = React.useMemo(() => getTodayLocalISO(), []);
+
+  const openPicker = () => {
+    const el = inputRef.current;
+    if (!el) return;
+    if (typeof el.showPicker === 'function') {
+      try {
+        el.showPicker();
+        return;
+      } catch (e) {}
+    }
+    el.focus();
+  };
+
+  return (
+    <div
+      className={`onr-date-field${invalid ? ' is-invalid' : ''}`}
+      onClick={openPicker}
+    >
+      <span style={{ color: invalid ? '#dc2626' : accent, display: 'inline-flex', flexShrink: 0 }} aria-hidden="true">
+        <Icon name="calendar" size={16} stroke={2} />
+      </span>
+      <span style={{
+        flex: 1,
+        fontSize: 13.5,
+        fontWeight: formatted ? 600 : 500,
+        color: formatted ? '#0a0a0a' : 'rgba(10,10,10,0.55)',
+        lineHeight: 1.3,
+      }}>
+        {formatted || placeholder}
+      </span>
+      <span style={{ color: 'rgba(10,10,10,0.4)', display: 'inline-flex', flexShrink: 0 }} aria-hidden="true">
+        <Icon name="chevronDown" size={14} stroke={2} />
+      </span>
+      <input
+        ref={inputRef}
+        id={id}
+        name="booking_date"
+        type="date"
+        min={minDate}
+        value={value}
+        required
+        aria-invalid={invalid ? 'true' : undefined}
+        aria-describedby={describedBy}
+        onChange={e => onChange(e.target.value)}
+        className="onr-date-native"
+      />
+    </div>
+  );
+};
+
 // Hook dinámico para cargar tours desde WordPress REST API
 const useWPTours = () => {
   const [tours, setTours] = React.useState([]);
@@ -320,7 +562,7 @@ const useWPTours = () => {
       .then(data => {
         const mapped = data.map(post => {
           const meta = post.mis_datos || {};
-          let priceStr = meta.precio && meta.precio[0] ? `$${meta.precio[0]}` : 'Por cotizar';
+          const pricing = parseTourPricing(meta);
           let imgKey = post._embedded && post._embedded['wp:featuredmedia'] ? post._embedded['wp:featuredmedia'][0].source_url : 'tulum-tour';
           
           return {
@@ -328,7 +570,8 @@ const useWPTours = () => {
             t: post.title.rendered,
             slug: post.slug,
             loc: meta.ubicacion ? meta.ubicacion[0] : 'Riviera Maya',
-            price: priceStr,
+            price: pricing.displayFromPrice,
+            pricing,
             dur: meta['duracion-del-recorrido'] ? meta['duracion-del-recorrido'][0] : 'Varía',
             rating: 5.0, // Hardcoded rating temporal
             rev: Math.floor(Math.random() * 200) + 50, // Temporal random reviews count
@@ -415,5 +658,20 @@ const useWPPosts = (count = 3) => {
   return { posts, loading };
 };
 
-Object.assign(window, { OnrouteLogo, ImagePlaceholder, Icon, WhatsappFAB, LangToggle, Booker, useWPTours, useWPPosts });
+Object.assign(window, {
+  OnrouteLogo,
+  ImagePlaceholder,
+  Icon,
+  WhatsappFAB,
+  LangToggle,
+  Booker,
+  TourDateField,
+  formatMXN,
+  getTodayLocalISO,
+  formatBookingDate,
+  parseTourPricing,
+  computeTourPrice,
+  useWPTours,
+  useWPPosts,
+});
 

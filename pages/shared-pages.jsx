@@ -291,7 +291,7 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
       .then((post) => {
         if (cancelled) return;
         const meta = post.mis_datos || {};
-        const priceStr = meta.precio && meta.precio[0] ? `$${meta.precio[0]}` : 'Por cotizar';
+        const pricing = window.parseTourPricing ? window.parseTourPricing(meta) : { displayFromPrice: meta.precio?.[0] ? `$${meta.precio[0]}` : 'Por cotizar' };
         const imgKey = post.featured_image || 'tulum-tour';
 
         setPreviewTour({
@@ -300,7 +300,8 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
           t: post.title || 'Sin título',
           slug: post.slug,
           loc: (meta.ubicacion && meta.ubicacion[0]) ? meta.ubicacion[0] : 'Riviera Maya',
-          price: priceStr,
+          price: pricing.displayFromPrice,
+          pricing,
           dur: (meta['duracion-del-recorrido'] && meta['duracion-del-recorrido'][0]) ? meta['duracion-del-recorrido'][0] : 'Varía',
           rating: 5.0,
           rev: 120,
@@ -328,11 +329,28 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
   }
 
   const [pax, setPax] = React.useState(2);
+  const [roundTrip, setRoundTrip] = React.useState(true);
   const [date, setDate] = React.useState('');
+  const [dateError, setDateError] = React.useState(false);
+  const [minPaxNotice, setMinPaxNotice] = React.useState(false);
   const [tab, setTab] = React.useState('description');
   const [galleryImages, setGalleryImages] = React.useState([]);
   const [isLightboxOpen, setIsLightboxOpen] = React.useState(false);
   const [lightboxIndex, setLightboxIndex] = React.useState(0);
+
+  React.useEffect(() => {
+    if (!tour) return;
+    const tourPricing = tour.pricing || (window.parseTourPricing ? window.parseTourPricing(tour.meta || {}, tour.price || '') : null);
+    if (tourPricing) {
+      setPax(tourPricing.minPax || 2);
+      setRoundTrip(tourPricing.allowOneWay ? tourPricing.defaultRoundTrip : true);
+    } else {
+      setPax(2);
+      setRoundTrip(true);
+    }
+    setDateError(false);
+    setMinPaxNotice(false);
+  }, [tour?.id, tour?.slug]);
 
   React.useEffect(() => {
     if (!tour) return;
@@ -422,8 +440,66 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
   const finalIncluded = includedItems.length > 0 ? includedItems : [lang==='es'?'Transporte privado':'Private transport', lang==='es'?'Guía certificado bilingüe':'Certified bilingual guide', lang==='es'?'Entradas incluidas':'Entry fees included', lang==='es'?'Seguro de viaje':'Travel insurance'];
   const finalNotIncluded = notIncludedItems.length > 0 ? notIncludedItems : [lang==='es'?'Propinas (opcionales)':'Tips (optional)', lang==='es'?'Bebidas alcohólicas':'Alcoholic drinks', lang==='es'?'Gastos personales':'Personal expenses'];
 
-  const priceNum = parseFloat(String(tour.price).replace(/[$,]/g, '')) || 0;
+  const pricing = tour.pricing || (window.parseTourPricing ? window.parseTourPricing(meta, tour.price) : {
+    tiers: [], hasDynamicTiers: false, hasOneWayRates: false, allowOneWay: true, defaultRoundTrip: true,
+    minPax: 2, maxPax: parseInt(meta['num-personas']?.[0], 10) || 12,
+    basePrice: parseFloat(String(tour.price).replace(/[$,]/g, '')) || 0,
+    lowestPerPerson: parseFloat(String(tour.price).replace(/[$,]/g, '')) || 0,
+    displayFromPrice: tour.price,
+  });
+  const effectivePax = Math.min(pricing.maxPax, Math.max(pricing.minPax, pax));
+  const effectiveRoundTrip = pricing.allowOneWay ? roundTrip : true;
+  const calc = window.computeTourPrice
+    ? window.computeTourPrice(pricing, effectivePax, effectiveRoundTrip)
+    : { unitPrice: pricing.basePrice, total: pricing.basePrice * effectivePax, isOneWayRate: false, needsOneWayQuote: !effectiveRoundTrip, savingsPerPerson: 0 };
+  const formatMoney = window.formatMXN || ((n) => '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   const SHOW_TOUR_REVIEWS = false;
+
+  const handleDecrementPax = () => {
+    if (effectivePax <= pricing.minPax) {
+      setMinPaxNotice(true);
+      return;
+    }
+    setMinPaxNotice(false);
+    setPax(effectivePax - 1);
+  };
+
+  const handleIncrementPax = () => {
+    setMinPaxNotice(false);
+    if (effectivePax < pricing.maxPax) {
+      setPax(effectivePax + 1);
+    }
+  };
+
+  const handleReserveSubmit = (e) => {
+    e.preventDefault();
+    if (!date) {
+      setDateError(true);
+      const dateEl = document.getElementById('tour-booking-date');
+      if (dateEl) {
+        dateEl.focus();
+        if (typeof dateEl.showPicker === 'function') {
+          try { dateEl.showPicker(); } catch (err) {}
+        }
+      }
+      return;
+    }
+    setDateError(false);
+    const formattedDate = window.formatBookingDate ? window.formatBookingDate(date, lang) : date;
+    window._bookingParams = {
+      tour,
+      pax: effectivePax,
+      date,
+      formattedDate,
+      roundTrip: effectiveRoundTrip,
+      tripTypeLabel: effectiveRoundTrip
+        ? (lang === 'es' ? 'Tour completo (ida y vuelta)' : 'Full tour (round trip)')
+        : (lang === 'es' ? 'Solo servicio de ida' : 'One-way service only'),
+      unitPrice: calc.unitPrice,
+      total: calc.total,
+    };
+    setPage('checkout');
+  };
 
   return (
     <>
@@ -517,7 +593,7 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
                   <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><window.Icon name="star" size={12} color="#F5B700" stroke={0}/> <strong>{tour.rating}</strong> ({tour.rev} {lang === 'es' ? 'reseñas' : 'reviews'})</span>
                 )}
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><window.Icon name="clock" size={12} stroke={2}/> {tour.dur} {lang === 'es' ? 'de duración' : 'duration'}</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><window.Icon name="users" size={12} stroke={2}/> {lang === 'es' ? 'Aforo máx.' : 'Max group'} {meta['num-personas']?.[0] || '12'}</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><window.Icon name="users" size={12} stroke={2}/> {lang === 'es' ? `Mín. ${pricing.minPax} · Máx. ${pricing.maxPax} personas` : `Min ${pricing.minPax} · Max ${pricing.maxPax} guests`}</span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{lang === 'es' ? 'Edad min.' : 'Min age'} {meta['edad']?.[0] || '6'}+</span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><window.Icon name="globe" size={12} stroke={2}/> ES / EN</span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6, opacity: 0.6 }}>ID: {meta['id-exp']?.[0] || 'N/A'}</span>
@@ -621,38 +697,243 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
 
             {/* Right: sticky booker */}
             <div style={{ position: 'relative' }}>
-              <div style={{ position: 'sticky', top: 80, background: '#fff', borderRadius: 14, padding: 22, border: '1px solid rgba(10,10,10,0.06)', boxShadow: '0 8px 32px rgba(0,0,0,0.06)' }}>
-                <div style={{ fontSize: 11, color: 'rgba(10,10,10,0.5)', fontWeight: 600, marginBottom: 4 }}>Desde</div>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 16 }}>
-                  <span style={{ fontSize: 32, fontWeight: 800, fontFamily: 'Archivo, sans-serif', letterSpacing: -1 }}>{tour.price}</span>
-                  <span style={{ fontSize: 12, color: 'rgba(10,10,10,0.5)', fontWeight: 600 }}>MXN / {lang === 'es' ? 'persona' : 'pp'}</span>
+              <form
+                onSubmit={handleReserveSubmit}
+                noValidate
+                aria-labelledby="tour-booking-heading"
+                style={{ position: 'sticky', top: 80, background: '#fff', borderRadius: 14, padding: 22, border: '1px solid rgba(10,10,10,0.08)', boxShadow: '0 8px 32px rgba(0,0,0,0.06)' }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                  <div id="tour-booking-heading" style={{ fontSize: 11, color: 'rgba(10,10,10,0.58)', fontWeight: 600 }}>
+                    {pricing.hasDynamicTiers
+                      ? (lang === 'es'
+                        ? `Tarifa para ${effectivePax} personas`
+                        : `Rate for ${effectivePax} guests`)
+                      : (lang === 'es' ? 'Desde' : 'From')}
+                  </div>
+                  <span style={{
+                    fontSize: 10, fontWeight: 700, padding: '3px 8px', borderRadius: 999,
+                    background: effectiveRoundTrip ? 'rgba(31,168,74,0.12)' : 'rgba(10,31,18,0.08)',
+                    color: effectiveRoundTrip ? accentDark : '#1f2937',
+                    letterSpacing: 0.2,
+                  }}>
+                    {effectiveRoundTrip
+                      ? (lang === 'es' ? 'Viaje redondo' : 'Round trip')
+                      : (lang === 'es' ? 'Solo ida' : 'One-way')}
+                  </span>
                 </div>
 
-                <div style={{ marginBottom: 10 }}>
-                  <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1, color: 'rgba(10,10,10,0.55)', textTransform: 'uppercase', marginBottom: 6 }}>{t.booker.date}</div>
-                  <input type="date" value={date} onChange={e => setDate(e.target.value)} style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(10,10,10,0.1)', fontSize: 13, fontFamily: 'Inter, sans-serif' }}/>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: calc.savingsPerPerson > 0 ? 8 : 14 }}>
+                  <span style={{ fontSize: 32, fontWeight: 800, fontFamily: 'Archivo, sans-serif', letterSpacing: -1 }}>
+                    {calc.unitPrice > 0 ? formatMoney(calc.unitPrice) : (lang === 'es' ? 'Por cotizar' : 'Quote')}
+                  </span>
+                  {calc.unitPrice > 0 && (
+                    <span style={{ fontSize: 12, color: 'rgba(10,10,10,0.55)', fontWeight: 600 }}>MXN / {lang === 'es' ? 'persona' : 'pp'}</span>
+                  )}
                 </div>
+
+                {calc.savingsPerPerson > 0 && (
+                  <div style={{ marginBottom: 14, display: 'inline-flex', alignItems: 'center', gap: 6, background: '#ecfdf3', color: accentDark, border: '1px solid #bbf7d0', borderRadius: 8, padding: '5px 10px', fontSize: 11, fontWeight: 700 }}>
+                    <window.Icon name="check" size={12} color={accent} stroke={3} />
+                    {lang === 'es'
+                      ? `Ahorras ${formatMoney(calc.savingsPerPerson)} MXN por persona en grupo de ${effectivePax}`
+                      : `You save ${formatMoney(calc.savingsPerPerson)} MXN per person for ${effectivePax} guests`}
+                  </div>
+                )}
+
+                {/* Aviso permanente de política de mínimo de personas */}
+                <div style={{
+                  display: 'flex', alignItems: 'flex-start', gap: 8,
+                  padding: '9px 11px', borderRadius: 10,
+                  background: '#f6faf7', border: '1px solid rgba(31,168,74,0.22)',
+                  marginBottom: 14, fontSize: 11.5, color: '#0f3d1e', lineHeight: 1.45,
+                }}>
+                  <span style={{ color: accent, display: 'inline-flex', marginTop: 1, flexShrink: 0 }} aria-hidden="true">
+                    <window.Icon name="users" size={14} stroke={2.1} />
+                  </span>
+                  <span>
+                    <strong>{lang === 'es' ? `Mínimo de reserva: ${pricing.minPax} personas.` : `Minimum booking: ${pricing.minPax} guests.`}</strong>{' '}
+                    {pricing.hasDynamicTiers
+                      ? (lang === 'es' ? 'La tarifa por persona mejora conforme aumenta tu grupo.' : 'Per-person rate improves as your group grows.')
+                      : (lang === 'es' ? 'Aplica para todos nuestros tours y experiencias.' : 'Applies to all tours and experiences.')}
+                  </span>
+                </div>
+
+                {/* Selector de fecha legible ("2 de noviembre" / "Selecciona una fecha de reserva") */}
                 <div style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1, color: 'rgba(10,10,10,0.55)', textTransform: 'uppercase', marginBottom: 6 }}>{t.booker.pax}</div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', border: '1px solid rgba(10,10,10,0.1)', borderRadius: 8 }}>
-                    <button onClick={() => setPax(Math.max(1, pax-1))} style={{ width: 24, height: 24, borderRadius: 6, border: '1px solid rgba(10,10,10,0.15)', background: '#fff', cursor: 'pointer', fontSize: 14 }}>−</button>
-                    <span style={{ flex: 1, textAlign: 'center', fontSize: 14, fontWeight: 700, fontFamily: 'Archivo, sans-serif' }}>{pax}</span>
-                    <button onClick={() => setPax(Math.min(12, pax+1))} style={{ width: 24, height: 24, borderRadius: 6, border: '1px solid rgba(10,10,10,0.15)', background: '#fff', cursor: 'pointer', fontSize: 14 }}>+</button>
-                  </div>
+                  <label htmlFor="tour-booking-date" style={{ display: 'block', fontSize: 10, fontWeight: 700, letterSpacing: 1, color: 'rgba(10,10,10,0.6)', textTransform: 'uppercase', marginBottom: 6 }}>
+                    {lang === 'es' ? 'Fecha de reserva' : 'Booking date'} <span aria-hidden="true" style={{ color: '#dc2626' }}>*</span>
+                  </label>
+                  <window.TourDateField
+                    id="tour-booking-date"
+                    value={date}
+                    lang={lang}
+                    invalid={dateError}
+                    describedBy={dateError ? 'tour-booking-date-err' : undefined}
+                    accent={accent}
+                    onChange={val => {
+                      setDate(val);
+                      if (val) setDateError(false);
+                    }}
+                  />
+                  {dateError && (
+                    <div id="tour-booking-date-err" role="alert" style={{ marginTop: 6, fontSize: 11.5, fontWeight: 600, color: '#dc2626' }}>
+                      {lang === 'es' ? 'Selecciona una fecha de reserva para continuar.' : 'Please select a booking date to continue.'}
+                    </div>
+                  )}
                 </div>
 
-                <div style={{ padding: '12px 0', borderTop: '1px dashed rgba(10,10,10,0.1)', borderBottom: '1px dashed rgba(10,10,10,0.1)', marginBottom: 14 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, fontWeight: 800, fontFamily: 'Archivo, sans-serif' }}>
+                {/* Cantidad de personas */}
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1, color: 'rgba(10,10,10,0.6)', textTransform: 'uppercase' }}>{t.booker.pax}</span>
+                    <span style={{ fontSize: 11, color: 'rgba(10,10,10,0.55)', fontWeight: 600 }}>
+                      {lang === 'es' ? `Mín. ${pricing.minPax} · Máx. ${pricing.maxPax}` : `Min ${pricing.minPax} · Max ${pricing.maxPax}`}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '7px 10px', border: '1.5px solid rgba(10,10,10,0.16)', borderRadius: 10, minHeight: 48 }}>
+                    <button
+                      type="button"
+                      onClick={handleDecrementPax}
+                      aria-label={lang === 'es' ? 'Disminuir personas' : 'Decrease guests'}
+                      style={{
+                        width: 34, height: 34, borderRadius: 8,
+                        border: '1px solid rgba(10,10,10,0.18)',
+                        background: effectivePax <= pricing.minPax ? '#f4f4f5' : '#fff',
+                        color: effectivePax <= pricing.minPax ? 'rgba(10,10,10,0.4)' : '#0a0a0a',
+                        cursor: 'pointer', fontSize: 16, fontWeight: 700,
+                      }}
+                    >−</button>
+                    <span style={{ flex: 1, textAlign: 'center', fontSize: 15, fontWeight: 800, fontFamily: 'Archivo, sans-serif' }}>
+                      {effectivePax} {lang === 'es' ? (effectivePax === 1 ? 'persona' : 'personas') : (effectivePax === 1 ? 'guest' : 'guests')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleIncrementPax}
+                      disabled={effectivePax >= pricing.maxPax}
+                      aria-label={lang === 'es' ? 'Aumentar personas' : 'Increase guests'}
+                      style={{
+                        width: 34, height: 34, borderRadius: 8,
+                        border: '1px solid rgba(10,10,10,0.18)',
+                        background: effectivePax >= pricing.maxPax ? '#f4f4f5' : '#fff',
+                        color: effectivePax >= pricing.maxPax ? 'rgba(10,10,10,0.4)' : '#0a0a0a',
+                        cursor: effectivePax >= pricing.maxPax ? 'not-allowed' : 'pointer',
+                        fontSize: 16, fontWeight: 700,
+                      }}
+                    >+</button>
+                  </div>
+                  {minPaxNotice && (
+                    <div role="status" aria-live="polite" style={{ marginTop: 6, fontSize: 11.5, color: '#9a3412', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8, padding: '6px 10px', fontWeight: 600 }}>
+                      {lang === 'es'
+                        ? `El mínimo de reserva permitido por política es de ${pricing.minPax} personas.`
+                        : `Our policy requires a minimum of ${pricing.minPax} guests per tour.`}
+                    </div>
+                  )}
+                  {effectivePax >= pricing.maxPax && (
+                    <div style={{ marginTop: 6, fontSize: 11, color: 'rgba(10,10,10,0.6)' }}>
+                      {lang === 'es' ? `¿Grupo mayor a ${pricing.maxPax} personas? ` : `Group larger than ${pricing.maxPax}? `}
+                      <a
+                        href={`https://wa.me/529841068542?text=${encodeURIComponent(`Hola OnRoute! Quiero cotizar el tour "${tour.t.replace(/<[^>]+>/g, '')}" para más de ${pricing.maxPax} personas.`)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ color: accentDark, fontWeight: 700, textDecoration: 'underline' }}
+                      >
+                        {lang === 'es' ? 'Cotizar por WhatsApp' : 'Quote via WhatsApp'}
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                {/* Check para elegir viaje redondo (ida y vuelta) o solo servicio de ida */}
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1, color: 'rgba(10,10,10,0.6)', textTransform: 'uppercase', marginBottom: 6 }}>
+                    {lang === 'es' ? 'Modalidad del servicio' : 'Service option'}
+                  </div>
+                  <label htmlFor="tour-round-trip" className="onr-check-card">
+                    <input
+                      id="tour-round-trip"
+                      name="round_trip"
+                      type="checkbox"
+                      className="onr-checkbox"
+                      checked={effectiveRoundTrip}
+                      disabled={!pricing.allowOneWay}
+                      onChange={e => setRoundTrip(e.target.checked)}
+                    />
+                    <span style={{ flex: 1 }}>
+                      <span style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#0a0a0a', lineHeight: 1.3 }}>
+                        {lang === 'es' ? 'Tour completo (ida y vuelta)' : 'Full tour (round trip)'}
+                      </span>
+                      <span style={{ display: 'block', fontSize: 11.5, color: 'rgba(10,10,10,0.62)', marginTop: 2, lineHeight: 1.35 }}>
+                        {!pricing.allowOneWay
+                          ? (lang === 'es' ? 'Este tour opera en modalidad viaje redondo.' : 'This tour operates as a round-trip experience.')
+                          : effectiveRoundTrip
+                            ? (lang === 'es' ? 'Incluye traslado de ida y regreso. Desmarca si solo deseas servicio de ida.' : 'Includes round-trip transport. Uncheck for one-way service only.')
+                            : (lang === 'es' ? 'Seleccionado: solo servicio de ida (sin regreso).' : 'Selected: one-way service only (no return transfer).')}
+                      </span>
+                      {calc.needsOneWayQuote && (
+                        <span style={{ display: 'block', fontSize: 11, color: '#9a3412', fontWeight: 600, marginTop: 4 }}>
+                          {lang === 'es' ? 'Tarifa de solo ida sujeta a confirmación al reservar.' : 'One-way rate subject to confirmation upon booking.'}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                </div>
+
+                {/* Desglose opcional del tabulador dinámico */}
+                {pricing.hasDynamicTiers && (
+                  <details style={{ marginBottom: 14, borderRadius: 10, border: '1px solid rgba(10,10,10,0.08)', background: '#fafafa', padding: '8px 11px' }}>
+                    <summary style={{ cursor: 'pointer', fontSize: 11.5, fontWeight: 700, color: accentDark, listStyle: 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>{lang === 'es' ? 'Ver tarifas por cantidad de personas' : 'View per-person group rates'}</span>
+                      <window.Icon name="chevronDown" size={13} stroke={2.2} />
+                    </summary>
+                    <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      {pricing.tiers.map(row => {
+                        const rowPP = (!effectiveRoundTrip && pricing.allowOneWay && row.pp_ida) ? row.pp_ida : row.pp_redondo;
+                        const rowTotal = (!effectiveRoundTrip && pricing.allowOneWay && row.total_ida) ? row.total_ida : row.total_redondo;
+                        if (!rowPP && !rowTotal) return null;
+                        const isActive = row.personas === effectivePax;
+                        return (
+                          <button
+                            key={row.personas}
+                            type="button"
+                            onClick={() => { setPax(row.personas); setMinPaxNotice(false); }}
+                            style={{
+                              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                              padding: '6px 8px', borderRadius: 7, border: 'none', cursor: 'pointer',
+                              background: isActive ? 'rgba(31,168,74,0.14)' : 'transparent',
+                              color: isActive ? accentDark : '#1f2937',
+                              fontSize: 11.5, fontWeight: isActive ? 700 : 500, textAlign: 'left',
+                            }}
+                          >
+                            <span>{row.personas} {lang === 'es' ? 'personas' : 'guests'}</span>
+                            <span>{formatMoney(rowPP)} / {lang === 'es' ? 'p.p.' : 'pp'}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </details>
+                )}
+
+                <div style={{ padding: '12px 0', borderTop: '1px dashed rgba(10,10,10,0.12)', borderBottom: '1px dashed rgba(10,10,10,0.12)', marginBottom: 14 }}>
+                  {calc.unitPrice > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'rgba(10,10,10,0.62)', marginBottom: 6 }}>
+                      <span>
+                        {effectivePax} {lang === 'es' ? 'personas' : 'guests'} × {formatMoney(calc.unitPrice)} MXN
+                      </span>
+                      <span>{effectiveRoundTrip ? (lang === 'es' ? 'Ida y vuelta' : 'Round trip') : (lang === 'es' ? 'Solo ida' : 'One-way')}</span>
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 15, fontWeight: 800, fontFamily: 'Archivo, sans-serif' }}>
                     <span>Total</span>
-                    <span>${(priceNum * pax).toLocaleString('en-US', { minimumFractionDigits: 2 })} MXN</span>
+                    <span>{calc.total > 0 ? `${formatMoney(calc.total)} MXN` : (lang === 'es' ? 'Por cotizar' : 'Quote')}</span>
                   </div>
                 </div>
 
-                <button onClick={() => { window._bookingParams = { tour, pax, date, total: priceNum * pax }; setPage('checkout'); }} style={{ width: '100%', padding: '14px', borderRadius: 10, border: 'none', background: accent, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter, sans-serif', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                <button type="submit" style={{ width: '100%', padding: '14px', borderRadius: 10, border: 'none', background: accent, color: '#fff', fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter, sans-serif', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
                   {lang === 'es' ? 'Reservar ahora' : 'Book now'} <window.Icon name="arrowRight" size={14} stroke={2.2}/>
                 </button>
-                <div style={{ textAlign: 'center', fontSize: 10, color: 'rgba(10,10,10,0.5)', marginTop: 10 }}>{lang === 'es' ? 'No se cobra hasta confirmar disponibilidad' : 'No charge until availability confirmed'}</div>
-              </div>
+                <div style={{ textAlign: 'center', fontSize: 10.5, color: 'rgba(10,10,10,0.52)', marginTop: 10 }}>{lang === 'es' ? 'No se cobra hasta confirmar disponibilidad' : 'No charge until availability confirmed'}</div>
+              </form>
             </div>
           </div>
         </div>
