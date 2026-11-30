@@ -764,7 +764,19 @@ const CheckoutPage = ({ lang, setPage }) => {
   }, [step, lang]);
 
   const booking = window._bookingParams || {};
-  const tour = booking.tour || { t: 'Tour o Traslado', loc: 'Riviera Maya', price: '0', img: null };
+  const activeTour = booking.tour || window._selectedTour || null;
+  const hasTourDetail = Boolean(activeTour);
+  const tour = activeTour || { t: 'Tour o Traslado', loc: 'Riviera Maya', price: '0', img: null };
+  const backHref = hasTourDetail && activeTour.slug ? `/tours/${activeTour.slug}` : '/tours';
+  const handleBackToTour = (e) => {
+    e.preventDefault();
+    if (hasTourDetail) {
+      window._selectedTour = activeTour;
+      setPage('tour-detail');
+    } else {
+      setPage('tours');
+    }
+  };
   const pax = Math.max(2, booking.pax || 2);
   const date = booking.date || (window.getTodayLocalISO ? window.getTodayLocalISO() : new Date().toISOString().split('T')[0]);
   const formattedDate = booking.formattedDate || (window.formatBookingDate ? window.formatBookingDate(date, lang) : date);
@@ -823,11 +835,64 @@ const CheckoutPage = ({ lang, setPage }) => {
     setLoadingPayment(false);
   };
 
+  const bookingNotice = (
+    <div
+      role="note"
+      style={{
+        marginTop: 18,
+        padding: '14px 16px',
+        borderRadius: 10,
+        background: '#f2fbf5',
+        border: '1px solid rgba(31, 168, 74, 0.24)',
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: 12,
+      }}
+    >
+      <div
+        style={{
+          width: 32,
+          height: 32,
+          borderRadius: '50%',
+          background: 'rgba(31, 168, 74, 0.14)',
+          color: '#0F6B2E',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+          marginTop: 1,
+        }}
+        aria-hidden="true"
+      >
+        <window.Icon name="mail" size={16} stroke={2} color="#0F6B2E" />
+      </div>
+      <div style={{ fontSize: 12.5, lineHeight: 1.55, color: 'rgba(10,10,10,0.82)' }}>
+        <div style={{ fontWeight: 700, color: '#0F6B2E', marginBottom: 3, fontFamily: 'Archivo, sans-serif', fontSize: 13 }}>
+          {lang === 'es' ? 'Confirmación y seguimiento de tu reserva' : 'Booking confirmation & follow-up'}
+        </div>
+        <div>
+          {lang === 'es'
+            ? 'Al realizar tu reserva recibirás todos los detalles directamente en el correo electrónico que ingresaste. Además, el personal de OnRoute se pondrá en contacto contigo en un plazo de 2 a 3 horas una vez completada la transacción.'
+            : 'Once your reservation is made, you will receive all booking details directly at the email address you entered. Additionally, the OnRoute team will contact you within 2 to 3 hours after the transaction is completed.'}
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <>
       <section className="section-pad" style={{ padding: '24px 40px 0' }}>
         <div style={{ maxWidth: 1200, margin: '0 auto', width: '100%' }}>
-          <a onClick={() => setPage('home')} style={{ fontSize: 12, color: 'rgba(10,10,10,0.6)', cursor: 'pointer' }}>← {lang === 'es' ? 'Volver al inicio' : 'Back to home'}</a>
+          <a
+            href={backHref}
+            onClick={handleBackToTour}
+            style={{ fontSize: 12, color: 'rgba(10,10,10,0.6)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none' }}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
+            {hasTourDetail
+              ? (lang === 'es' ? 'Volver al tour' : 'Back to tour')
+              : (lang === 'es' ? 'Volver a tours' : 'Back to tours')}
+          </a>
         </div>
       </section>
 
@@ -874,7 +939,8 @@ const CheckoutPage = ({ lang, setPage }) => {
                     <label style={formLabel}>{lang === 'es' ? 'Notas al conductor (opcional)' : 'Notes to driver (optional)'}</label>
                     <textarea rows={3} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder={lang === 'es' ? 'Número de vuelo, silla de bebé...' : 'Flight number, baby seat...'} style={{ ...formInput, resize: 'vertical', fontFamily: 'Inter, sans-serif' }} />
                   </div>
-                  <button onClick={() => setStep(2)} style={{ marginTop: 20, width: '100%', padding: '14px', borderRadius: 10, border: 'none', background: accent, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter, sans-serif' }}>
+                  {bookingNotice}
+                  <button onClick={() => setStep(2)} style={{ marginTop: 18, width: '100%', padding: '14px', borderRadius: 10, border: 'none', background: accent, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter, sans-serif' }}>
                     {lang === 'es' ? 'Continuar al pago' : 'Continue to payment'}
                   </button>
                 </>
@@ -887,8 +953,9 @@ const CheckoutPage = ({ lang, setPage }) => {
                   </p>
                   {/* Contenedor donde Clip inyectará su formulario seguro (iframe) */}
                   <div id="clip-checkout-div" style={{ minHeight: 250 }}></div>
+                  {bookingNotice}
 
-                  <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
+                  <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
                     <button onClick={() => setStep(1)} style={{ padding: '14px 20px', borderRadius: 10, border: '1px solid rgba(10,10,10,0.15)', background: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'Inter, sans-serif' }}>
                       ← {lang === 'es' ? 'Atrás' : 'Back'}
                     </button>
@@ -904,8 +971,10 @@ const CheckoutPage = ({ lang, setPage }) => {
                     <window.Icon name="check" size={40} stroke={3} />
                   </div>
                   <h2 style={{ fontSize: 28, fontWeight: 800, margin: 0, letterSpacing: -0.8, fontFamily: 'Archivo, sans-serif' }}>{lang === 'es' ? '¡Reserva confirmada!' : 'Booking confirmed!'}</h2>
-                  <p style={{ fontSize: 14, color: 'rgba(10,10,10,0.65)', marginTop: 10, maxWidth: 400, marginLeft: 'auto', marginRight: 'auto', lineHeight: 1.55 }}>
-                    {lang === 'es' ? 'Te enviamos los detalles a tu email y WhatsApp. El conductor te contacta 24h antes del servicio.' : "We sent the details to your email and WhatsApp. Your driver will contact you 24h before the service."}
+                  <p style={{ fontSize: 14, color: 'rgba(10,10,10,0.65)', marginTop: 10, maxWidth: 440, marginLeft: 'auto', marginRight: 'auto', lineHeight: 1.55 }}>
+                    {lang === 'es'
+                      ? `Enviamos todos los detalles de tu reserva a ${form.email || 'tu correo electrónico'}. Nuestro personal de OnRoute se pondrá en contacto contigo en un plazo de 2 a 3 horas una vez completada la transacción.`
+                      : `We sent all your reservation details to ${form.email || 'your email address'}. Our OnRoute team will contact you within 2 to 3 hours once the transaction is completed.`}
                   </p>
                   <div style={{ marginTop: 24 }}>
                     <button onClick={() => setPage('home')} style={{ padding: '12px 20px', borderRadius: 10, border: 'none', background: '#0a0a0a', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter, sans-serif' }}>

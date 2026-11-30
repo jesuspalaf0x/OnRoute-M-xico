@@ -398,7 +398,7 @@
   <script type="text/babel" src="/shared/quoter.jsx?v=26"></script>
   <script type="text/babel" src="/variations/v3-dense.jsx?v=24"></script>
   <script type="text/babel" src="/pages/shared-pages.jsx?v=27"></script>
-  <script type="text/babel" src="/pages/other-pages.jsx?v=25"></script>
+  <script type="text/babel" src="/pages/other-pages.jsx?v=26"></script>
   <script type="text/babel">
     function App() {
       const [lang, setLang] = React.useState(() => localStorage.getItem('onroute-lang') || 'es');
@@ -437,6 +437,7 @@
         if (p === '/about' || p === '/about/') return { page: 'about', slug: null };
         if (p === '/contact' || p === '/contact/') return { page: 'contact', slug: null };
         if (p === '/blog' || p === '/blog/') return { page: 'blog', slug: null };
+        if (p === '/checkout' || p === '/checkout/') return { page: 'checkout', slug: null };
         
         return { page: 'home', slug: null };
       };
@@ -453,16 +454,22 @@
       }, []);
 
       const setPage = (newPage) => {
-        setRoute({ page: newPage, slug: route.slug });
         if (newPage === 'home') {
+          setRoute({ page: 'home', slug: null });
           window.history.pushState(null, '', '/');
         } else if (newPage === 'tour-detail') {
           const slug = window._selectedTour?.slug || route.slug || '';
+          setRoute({ page: 'tour-detail', slug: slug || null });
           window.history.pushState(null, '', `/tours/${slug}`);
         } else if (newPage === 'blog-post') {
           const slug = window._selectedPost?.slug || route.slug || '';
+          setRoute({ page: 'blog-post', slug: slug || null });
           window.history.pushState(null, '', `/blog/${slug}`);
         } else {
+          const nextSlug = newPage === 'checkout'
+            ? (window._bookingParams?.tour?.slug || window._selectedTour?.slug || route.slug || null)
+            : null;
+          setRoute({ page: newPage, slug: nextSlug });
           window.history.pushState(null, '', `/${newPage}`);
         }
         window.scrollTo({ top: 0, behavior: 'instant' });

@@ -484,6 +484,7 @@ const TourDetailPage = ({ lang, setPage, routeSlug, isPreview, previewId, previe
     }
     setDateError(false);
     const formattedDate = window.formatBookingDate ? window.formatBookingDate(date, lang) : date;
+    window._selectedTour = tour;
     window._bookingParams = {
       tour,
       pax: effectivePax,
