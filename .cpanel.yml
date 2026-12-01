@@ -6,6 +6,7 @@ deployment:
     - /bin/cp guia-traslados-riviera-maya.html $DEPLOYPATH
     - /bin/cp llms.txt $DEPLOYPATH
     - /bin/cp favicon.svg $DEPLOYPATH
+    - /bin/cp favicon.ico $DEPLOYPATH
     - /bin/cp holybakery_api_confirm.php $DEPLOYPATH/wp-content/plugins/holybakery_api_confirm.php
     - /bin/cp onroute-tours-cpt.php $DEPLOYPATH/wp-content/plugins/onroute-tours-cpt.php
     - /bin/cp -R assets $DEPLOYPATH
