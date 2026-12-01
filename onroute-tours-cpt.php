@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OnRoute México - Tours y Actividades (Reemplazo seguro de JetEngine)
  * Description: Registra de forma nativa el tipo de contenido Tours y Actividades, sus taxonomías, metaboxes, tabulador de tarifas dinámicas (CSV) y campo REST mis_datos sin depender de JetEngine.
- * Version: 1.4.4
+ * Version: 1.4.5
  * Author: OnRoute México
  */
 
@@ -1199,8 +1199,9 @@ add_action( 'save_post_tours-y-actividades', function ( $post_id ) {
 } );
 
 /**
- * 4. Evitar que la columna "Título" en Entradas/Páginas/Tours se aplaste a 1 letra por línea
- *    manteniendo el formulario al 100% de ancho sin scroll horizontal inestable.
+ * 4. Evitar que la columna "Título" en Entradas/Páginas/Tours se aplaste o desborde
+ *    bajo la barra lateral morada: fija anchos compactos a las columnas secundarias
+ *    para que todo quepa al 100% del contenedor sin desbordamiento de página.
  */
 add_action( 'admin_head-edit.php', function () {
     echo '<style>
@@ -1208,22 +1209,56 @@ add_action( 'admin_head-edit.php', function () {
             #posts-filter {
                 clear: both !important;
                 width: 100% !important;
-                overflow: visible !important;
+                max-width: 100% !important;
+                overflow-x: auto !important;
+                box-sizing: border-box !important;
             }
             .wp-list-table.fixed {
-                table-layout: auto !important;
+                table-layout: fixed !important;
                 width: 100% !important;
+                min-width: 840px;
+            }
+            .wp-list-table th,
+            .wp-list-table td {
+                padding-left: 6px !important;
+                padding-right: 6px !important;
+                box-sizing: border-box !important;
+            }
+            .wp-list-table .check-column {
+                width: 30px !important;
             }
             .wp-list-table th.column-title,
             .wp-list-table td.column-title {
-                min-width: 220px !important;
-                width: 32% !important;
+                width: auto !important;
+                min-width: 190px !important;
                 white-space: normal !important;
                 word-break: normal !important;
                 overflow-wrap: break-word !important;
             }
             .wp-list-table td.column-title .row-actions {
                 white-space: normal !important;
+            }
+            .wp-list-table th.column-author,
+            .wp-list-table td.column-author {
+                width: 92px !important;
+                overflow-wrap: anywhere;
+            }
+            .wp-list-table th.column-categories,
+            .wp-list-table td.column-categories {
+                width: 118px !important;
+            }
+            .wp-list-table th.column-tags,
+            .wp-list-table td.column-tags {
+                width: 86px !important;
+            }
+            .wp-list-table th.column-stats,
+            .wp-list-table td.column-stats {
+                width: 68px !important;
+                white-space: normal !important;
+            }
+            .wp-list-table th.column-date,
+            .wp-list-table td.column-date {
+                width: 104px !important;
             }
             .wp-list-table th.column-wpseo-score,
             .wp-list-table td.column-wpseo-score,
@@ -1235,16 +1270,11 @@ add_action( 'admin_head-edit.php', function () {
             .wp-list-table td.column-wpseo-linked,
             .wp-list-table th.column-comments,
             .wp-list-table td.column-comments {
-                width: 36px !important;
-                min-width: 36px !important;
-                padding-left: 4px !important;
-                padding-right: 4px !important;
-                text-align: center;
-            }
-            .wp-list-table th.column-stats,
-            .wp-list-table td.column-stats {
-                width: 78px !important;
-                white-space: nowrap;
+                width: 34px !important;
+                min-width: 34px !important;
+                padding-left: 2px !important;
+                padding-right: 2px !important;
+                text-align: center !important;
             }
         }
     </style>';
