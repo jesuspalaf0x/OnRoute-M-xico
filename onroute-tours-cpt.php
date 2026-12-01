@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OnRoute México - Tours y Actividades (Reemplazo seguro de JetEngine)
  * Description: Registra de forma nativa el tipo de contenido Tours y Actividades, sus taxonomías, metaboxes, tabulador de tarifas dinámicas (CSV) y campo REST mis_datos sin depender de JetEngine.
- * Version: 1.4.2
+ * Version: 1.4.3
  * Author: OnRoute México
  */
 
@@ -1124,27 +1124,30 @@ add_action( 'save_post_tours-y-actividades', function ( $post_id ) {
 
 /**
  * 4. Evitar que la columna "Título" en Entradas/Páginas/Tours se aplaste a 1 letra por línea
- *    cuando hay muchas columnas activas (Yoast SEO + Jetpack Stats + core).
+ *    manteniendo el formulario al 100% de ancho sin scroll horizontal inestable.
  */
 add_action( 'admin_head-edit.php', function () {
     echo '<style>
         @media screen and (min-width: 783px) {
             #posts-filter {
-                overflow-x: auto;
+                clear: both !important;
+                width: 100% !important;
+                overflow: visible !important;
             }
             .wp-list-table.fixed {
                 table-layout: auto !important;
+                width: 100% !important;
             }
             .wp-list-table th.column-title,
             .wp-list-table td.column-title {
-                min-width: 240px !important;
-                width: 28% !important;
+                min-width: 220px !important;
+                width: 32% !important;
                 white-space: normal !important;
                 word-break: normal !important;
                 overflow-wrap: break-word !important;
             }
             .wp-list-table td.column-title .row-actions {
-                white-space: nowrap;
+                white-space: normal !important;
             }
             .wp-list-table th.column-wpseo-score,
             .wp-list-table td.column-wpseo-score,
@@ -1156,13 +1159,15 @@ add_action( 'admin_head-edit.php', function () {
             .wp-list-table td.column-wpseo-linked,
             .wp-list-table th.column-comments,
             .wp-list-table td.column-comments {
-                width: 46px !important;
-                min-width: 46px !important;
+                width: 36px !important;
+                min-width: 36px !important;
+                padding-left: 4px !important;
+                padding-right: 4px !important;
                 text-align: center;
             }
             .wp-list-table th.column-stats,
             .wp-list-table td.column-stats {
-                width: 96px !important;
+                width: 78px !important;
                 white-space: nowrap;
             }
         }
