@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OnRoute México - Tours y Actividades (Reemplazo seguro de JetEngine)
  * Description: Registra de forma nativa el tipo de contenido Tours y Actividades, sus taxonomías, metaboxes, tabulador de tarifas dinámicas (CSV) y campo REST mis_datos sin depender de JetEngine.
- * Version: 1.4.1
+ * Version: 1.4.2
  * Author: OnRoute México
  */
 
@@ -1120,4 +1120,51 @@ add_action( 'save_post_tours-y-actividades', function ( $post_id ) {
         }
         update_post_meta( $post_id, $meta_key, $map );
     }
+} );
+
+/**
+ * 4. Evitar que la columna "Título" en Entradas/Páginas/Tours se aplaste a 1 letra por línea
+ *    cuando hay muchas columnas activas (Yoast SEO + Jetpack Stats + core).
+ */
+add_action( 'admin_head-edit.php', function () {
+    echo '<style>
+        @media screen and (min-width: 783px) {
+            #posts-filter {
+                overflow-x: auto;
+            }
+            .wp-list-table.fixed {
+                table-layout: auto !important;
+            }
+            .wp-list-table th.column-title,
+            .wp-list-table td.column-title {
+                min-width: 240px !important;
+                width: 28% !important;
+                white-space: normal !important;
+                word-break: normal !important;
+                overflow-wrap: break-word !important;
+            }
+            .wp-list-table td.column-title .row-actions {
+                white-space: nowrap;
+            }
+            .wp-list-table th.column-wpseo-score,
+            .wp-list-table td.column-wpseo-score,
+            .wp-list-table th.column-wpseo-score-readability,
+            .wp-list-table td.column-wpseo-score-readability,
+            .wp-list-table th.column-wpseo-links,
+            .wp-list-table td.column-wpseo-links,
+            .wp-list-table th.column-wpseo-linked,
+            .wp-list-table td.column-wpseo-linked,
+            .wp-list-table th.column-comments,
+            .wp-list-table td.column-comments {
+                width: 46px !important;
+                min-width: 46px !important;
+                text-align: center;
+            }
+            .wp-list-table th.column-stats,
+            .wp-list-table td.column-stats {
+                width: 96px !important;
+                white-space: nowrap;
+            }
+        }
+    </style>';
 } );
