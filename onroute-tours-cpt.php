@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OnRoute México - Tours y Actividades (Reemplazo seguro de JetEngine)
  * Description: Registra de forma nativa el tipo de contenido Tours y Actividades, sus taxonomías, metaboxes, tabulador de tarifas dinámicas (CSV) y campo REST mis_datos sin depender de JetEngine.
- * Version: 1.4.5
+ * Version: 1.4.6
  * Author: OnRoute México
  */
 
@@ -1279,3 +1279,132 @@ add_action( 'admin_head-edit.php', function () {
         }
     </style>';
 } );
+
+/**
+ * 5. Foto de perfil personalizada para usuarios (sin depender de Gravatar)
+ *    Agrega selector de Biblioteca de Medios en Usuarios -> Editar y reemplaza el avatar
+ *    en wp-admin, REST API y vista previa del blog.
+ */
+add_action( 'admin_enqueue_scripts', function ( $hook ) {
+    if ( $hook === 'profile.php' || $hook === 'user-edit.php' ) {
+        wp_enqueue_media();
+    }
+} );
+
+function onroute_render_custom_avatar_field( $user ) {
+    $att_id  = (int) get_user_meta( $user->ID, 'onroute_custom_avatar_id', true );
+    $img_url = $att_id ? wp_get_attachment_image_url( $att_id, 'thumbnail' ) : '';
+    wp_nonce_field( 'onroute_save_custom_avatar', 'onroute_avatar_nonce' );
+    ?>
+    <h2>Foto de perfil personalizada (OnRoute)</h2>
+    <table class="form-table" role="presentation">
+        <tr>
+            <th><label for="onroute_custom_avatar_id">Avatar del autor</label></th>
+            <td>
+                <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+                    <img
+                        id="onroute-avatar-preview"
+                        src="<?php echo esc_url( $img_url ?: get_avatar_url( $user->ID, [ 'size' => 96 ] ) ); ?>"
+                        alt=""
+                        style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:1px solid #dcdcde;background:#f0f0f1;"
+                    />
+                    <div>
+                        <input type="hidden" name="onroute_custom_avatar_id" id="onroute_custom_avatar_id" value="<?php echo esc_attr( $att_id ); ?>" />
+                        <button type="button" class="button button-secondary" id="onroute-avatar-upload">Elegir imagen de perfil</button>
+                        <button type="button" class="button" id="onroute-avatar-remove" style="margin-left:6px;<?php echo $att_id ? '' : 'display:none;'; ?>">Quitar</button>
+                        <p class="description" style="margin-top:8px;">Sube o elige una imagen desde la Biblioteca de Medios. Reemplaza la silueta gris de Gravatar en el blog y en WordPress.</p>
+                    </div>
+                </div>
+            </td>
+        </tr>
+    </table>
+    <script>
+    (function(){
+        var btn = document.getElementById('onroute-avatar-upload');
+        var rem = document.getElementById('onroute-avatar-remove');
+        var inp = document.getElementById('onroute_custom_avatar_id');
+        var img = document.getElementById('onroute-avatar-preview');
+        var frame;
+        if (btn) {
+            btn.addEventListener('click', function(e){
+                e.preventDefault();
+                if (frame) { frame.open(); return; }
+                frame = wp.media({
+                    title: 'Seleccionar foto de perfil',
+                    button: { text: 'Usar esta imagen' },
+                    multiple: false,
+                    library: { type: 'image' }
+                });
+                frame.on('select', function(){
+                    var att = frame.state().get('selection').first().toJSON();
+                    var url = (att.sizes && att.sizes.thumbnail) ? att.sizes.thumbnail.url : att.url;
+                    inp.value = att.id;
+                    img.src = url;
+                    rem.style.display = 'inline-block';
+                });
+                frame.open();
+            });
+        }
+        if (rem) {
+            rem.addEventListener('click', function(e){
+                e.preventDefault();
+                inp.value = '';
+                rem.style.display = 'none';
+            });
+        }
+    })();
+    </script>
+    <?php
+}
+add_action( 'show_user_profile', 'onroute_render_custom_avatar_field' );
+add_action( 'edit_user_profile', 'onroute_render_custom_avatar_field' );
+
+function onroute_save_custom_avatar_field( $user_id ) {
+    if ( ! current_user_can( 'edit_user', $user_id ) ) {
+        return;
+    }
+    if ( ! isset( $_POST['onroute_avatar_nonce'] ) || ! wp_verify_nonce( $_POST['onroute_avatar_nonce'], 'onroute_save_custom_avatar' ) ) {
+        return;
+    }
+    $att_id = isset( $_POST['onroute_custom_avatar_id'] ) ? absint( $_POST['onroute_custom_avatar_id'] ) : 0;
+    if ( $att_id > 0 ) {
+        update_user_meta( $user_id, 'onroute_custom_avatar_id', $att_id );
+    } else {
+        delete_user_meta( $user_id, 'onroute_custom_avatar_id' );
+    }
+}
+add_action( 'personal_options_update', 'onroute_save_custom_avatar_field' );
+add_action( 'edit_user_profile_update', 'onroute_save_custom_avatar_field' );
+
+add_filter( 'pre_get_avatar_data', function ( $args, $id_or_email ) {
+    $user_id = 0;
+    if ( is_numeric( $id_or_email ) ) {
+        $user_id = (int) $id_or_email;
+    } elseif ( $id_or_email instanceof WP_User ) {
+        $user_id = (int) $id_or_email->ID;
+    } elseif ( $id_or_email instanceof WP_Post ) {
+        $user_id = (int) $id_or_email->post_author;
+    } elseif ( $id_or_email instanceof WP_Comment && ! empty( $id_or_email->user_id ) ) {
+        $user_id = (int) $id_or_email->user_id;
+    } elseif ( is_string( $id_or_email ) && is_email( $id_or_email ) ) {
+        $u = get_user_by( 'email', $id_or_email );
+        if ( $u ) {
+            $user_id = (int) $u->ID;
+        }
+    }
+
+    if ( $user_id > 0 ) {
+        $att_id = (int) get_user_meta( $user_id, 'onroute_custom_avatar_id', true );
+        if ( $att_id > 0 ) {
+            $url = wp_get_attachment_image_url( $att_id, 'thumbnail' );
+            if ( ! $url ) {
+                $url = wp_get_attachment_image_url( $att_id, 'full' );
+            }
+            if ( $url ) {
+                $args['url']          = $url;
+                $args['found_avatar'] = true;
+            }
+        }
+    }
+    return $args;
+}, 10, 2 );
