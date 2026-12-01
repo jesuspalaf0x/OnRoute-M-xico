@@ -23,21 +23,49 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
     initialized: false,
   });
 
+  const [fxState, setFxState] = React.useState(() =>
+    window.OnRouteFX
+      ? window.OnRouteFX.getState()
+      : { rate: window.TIPO_CAMBIO_MXN_USD || 17.5, isLive: false }
+  );
+
+  React.useEffect(() => {
+    if (!window.OnRouteFX || !window.OnRouteFX.subscribe) return;
+    setFxState(window.OnRouteFX.getState());
+    return window.OnRouteFX.subscribe(setFxState);
+  }, []);
+
   const popularRoutes = [
-    { from: 'TQO', to: 'Tulum Centro',               dur: '50 – 55 min',     mxn: '$900',            usd: '~$53 USD',        waEs: '$900.00 pesos ($53.00 USD)',               waEn: '$900.00 MXN ($53.00 USD)' },
-    { from: 'TQO', to: 'Colonia La Veleta / Palmas', dur: '45 – 50 min',     mxn: '$860 – $865',     usd: '~$51 USD',        waEs: '$860.00 – $865.00 pesos ($51.00 USD)',     waEn: '$860.00 – $865.00 MXN ($51.00 USD)' },
-    { from: 'TQO', to: 'Zona Hotelera de Tulum',     dur: '1h 10m – 1h 25m', mxn: '$1,100 – $1,330', usd: '~$65 – $78 USD',  waEs: '$1,100.00 – $1,330.00 pesos ($65.00 – $78.00 USD)', waEn: '$1,100.00 – $1,330.00 MXN ($65.00 – $78.00 USD)' },
-    { from: 'TQO', to: 'Laguna de Bacalar',          dur: '2h 40m',          mxn: '$3,500',          usd: '~$206 USD',       waEs: '$3,500.00 pesos ($206.00 USD)',            waEn: '$3,500.00 MXN ($206.00 USD)' },
-    { from: 'TQO', to: 'Valladolid, Yucatán',        dur: '1h 55m',          mxn: '$2,510',          usd: '~$148 USD',       waEs: '$2,510.00 pesos ($148.00 USD)',            waEn: '$2,510.00 MXN ($148.00 USD)' },
-    { from: 'TQO', to: 'Mérida, Yucatán',            dur: '3h 40m',          mxn: '$3,500',          usd: '~$206 USD',       waEs: '$3,500.00 pesos ($206.00 USD)',            waEn: '$3,500.00 MXN ($206.00 USD)' },
-    { from: 'CUN', to: 'Tulum Centro',               dur: '1h 45m',          mxn: '$2,250',          usd: '~$132 USD',       waEs: '$2,250.00 pesos ($132.00 USD)',            waEn: '$2,250.00 MXN ($132.00 USD)' },
-    { from: 'CUN', to: 'Zona Hotelera de Tulum',     dur: '1h 55m – 2h 15m', mxn: '$2,575 – $2,865', usd: '~$151 – $169 USD', waEs: '$2,575.00 – $2,865.00 pesos ($151.00 – $169.00 USD)', waEn: '$2,575.00 – $2,865.00 MXN ($151.00 – $169.00 USD)' },
+    { from: 'TQO', to: 'Tulum Centro',               dur: '50 – 55 min',     minMxn: 900 },
+    { from: 'TQO', to: 'Colonia La Veleta / Palmas', dur: '45 – 50 min',     minMxn: 860,  maxMxn: 865 },
+    { from: 'TQO', to: 'Zona Hotelera de Tulum',     dur: '1h 10m – 1h 25m', minMxn: 1100, maxMxn: 1330 },
+    { from: 'TQO', to: 'Laguna de Bacalar',          dur: '2h 40m',          minMxn: 3500 },
+    { from: 'TQO', to: 'Valladolid, Yucatán',        dur: '1h 55m',          minMxn: 2510 },
+    { from: 'TQO', to: 'Mérida, Yucatán',            dur: '3h 40m',          minMxn: 3500 },
+    { from: 'CUN', to: 'Tulum Centro',               dur: '1h 45m',          minMxn: 2250 },
+    { from: 'CUN', to: 'Zona Hotelera de Tulum',     dur: '1h 55m – 2h 15m', minMxn: 2575, maxMxn: 2865 },
   ];
 
+  const formatRouteMXN = (r) =>
+    window.OnRouteFX
+      ? window.OnRouteFX.formatMXN(r.minMxn, r.maxMxn)
+      : (r.maxMxn ? `$${r.minMxn.toLocaleString('en-US')} – $${r.maxMxn.toLocaleString('en-US')}` : `$${r.minMxn.toLocaleString('en-US')}`);
+
+  const formatRouteUSD = (r) => {
+    if (window.OnRouteFX) return window.OnRouteFX.formatUSD(r.minMxn, r.maxMxn);
+    const rate = fxState.rate || 17.5;
+    const u1 = Math.ceil(r.minMxn / rate);
+    const u2 = r.maxMxn ? Math.ceil(r.maxMxn / rate) : u1;
+    return u2 > u1 ? `~$${u1} – $${u2} USD` : `~$${u1} USD`;
+  };
+
   const buildRouteWhatsAppUrl = (r) => {
+    const priceLine = window.OnRouteFX
+      ? window.OnRouteFX.formatWhatsAppPrice(r.minMxn, r.maxMxn, lang)
+      : `${formatRouteMXN(r)} (${formatRouteUSD(r)})`;
     const msg = lang === 'es'
-      ? `Hola, me interesa reservar este viaje\n${r.from} -> ${r.to}\n${r.waEs}\nNúmero de personas:\nFecha:\nHora:`
-      : `Hi, I'm interested in booking this trip\n${r.from} -> ${r.to}\n${r.waEn}\nNumber of passengers:\nDate:\nTime:`;
+      ? `Hola, me interesa reservar este viaje\n${r.from} -> ${r.to}\n${priceLine}\nNúmero de personas:\nFecha:\nHora:`
+      : `Hi, I'm interested in booking this trip\n${r.from} -> ${r.to}\n${priceLine}\nNumber of passengers:\nDate:\nTime:`;
     return `https://wa.me/529841068542?text=${encodeURIComponent(msg)}`;
   };
 
@@ -395,11 +423,11 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
                         </span>
                         <div style={{ textAlign: 'right' }}>
                           <div style={{ fontSize: 22, fontWeight: 800, fontFamily: 'Archivo, sans-serif', letterSpacing: -0.5, color: '#0a1f12', lineHeight: 1.1 }}>
-                            {r.mxn}{' '}
+                            {formatRouteMXN(r)}{' '}
                             <span style={{ fontSize: 12, fontWeight: 800, color: accentDark }}>MXN</span>
                           </div>
                           <div style={{ fontSize: 13, fontWeight: 600, color: 'rgba(10,10,10,0.62)', marginTop: 3 }}>
-                            {r.usd}
+                            {formatRouteUSD(r)}
                           </div>
                         </div>
                       </div>
@@ -422,8 +450,8 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
           </div>
           <div style={{ marginTop: 10, fontSize: 11, color: 'rgba(10,10,10,0.5)', textAlign: 'right' }}>
             {lang === 'es'
-              ? '* Referencia en USD calculada a $17 MXN por dólar · Tarifa por vehículo privado solo ida · Desliza para explorar más rutas.'
-              : '* USD reference calculated at 17 MXN per USD · One-way private vehicle rate · Swipe to explore more routes.'}
+              ? `* Referencia en USD actualizada al tipo de cambio del día ($${Number(fxState.rate || 17.5).toFixed(2)} MXN/USD) · Tarifa por vehículo privado solo ida · Desliza para explorar más rutas.`
+              : `* USD reference auto-updated to today's rate ($${Number(fxState.rate || 17.5).toFixed(2)} MXN/USD) · One-way private vehicle rate · Swipe to explore more routes.`}
           </div>
         </div>
       </section>

@@ -78,6 +78,9 @@ function detectZone(lat, lng, geojson) {
 }
 
 function toUSD(mxn) {
+  if (window.OnRouteFX && typeof window.OnRouteFX.toUSD === 'function') {
+    return window.OnRouteFX.toUSD(mxn);
+  }
   const rate = window.TIPO_CAMBIO_MXN_USD || 17.5;
   return Math.ceil(mxn / rate);
 }
@@ -118,6 +121,13 @@ const SmartQuoter = ({ lang }) => {
   const [loading,    setLoading]    = React.useState(false);
   const [geojson,    setGeojson]    = React.useState(null);
   const [mapsReady,  setMapsReady]  = React.useState(false);
+
+  React.useEffect(() => {
+    if (!window.OnRouteFX || !window.OnRouteFX.subscribe) return;
+    return window.OnRouteFX.subscribe(() => {
+      setResult(prev => (prev && prev.priceMXN ? { ...prev, priceUSD: toUSD(prev.priceMXN) } : prev));
+    });
+  }, []);
 
   const fromRef = React.useRef(null);
   const toRef   = React.useRef(null);
