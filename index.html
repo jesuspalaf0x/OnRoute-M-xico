@@ -206,7 +206,7 @@
     (function() {
       var p = window.location.pathname;
       var q = window.location.search;
-      if ((p && p !== '/' && p !== '/index.html') || (q && (q.indexOf('tour=') !== -1 || q.indexOf('p=') !== -1 || q.indexOf('v=') !== -1))) {
+      if ((p && p !== '/' && p !== '/index.html') || (q && (q.indexOf('tour=') !== -1 || q.indexOf('p=') !== -1 || q.indexOf('v=') !== -1 || q.indexOf('preview_id=') !== -1 || q.indexOf('preview=') !== -1))) {
         document.documentElement.classList.add('is-subpage');
       }
     })();
@@ -408,7 +408,7 @@
   <script type="text/babel" src="/shared/quoter.jsx?v=27"></script>
   <script type="text/babel" src="/variations/v3-dense.jsx?v=27"></script>
   <script type="text/babel" src="/pages/shared-pages.jsx?v=30"></script>
-  <script type="text/babel" src="/pages/other-pages.jsx?v=27"></script>
+  <script type="text/babel" src="/pages/other-pages.jsx?v=28"></script>
   <script type="text/babel">
     function App() {
       const [lang, setLang] = React.useState(() => localStorage.getItem('onroute-lang') || 'es');
@@ -417,13 +417,34 @@
         const p = window.location.pathname;
         const search = new URLSearchParams(window.location.search);
         
-        // Soporte a Vista Previa nativa de WordPress (?post_type=tours-y-actividades&p=2405&preview=true)
-        if (search.get('post_type') === 'tours-y-actividades' && search.get('p')) {
+        // Soporte a Vista Previa nativa de Tours (?post_type=tours-y-actividades&p=2405&preview=true)
+        if (search.get('post_type') === 'tours-y-actividades' && (search.get('p') || search.get('preview_id'))) {
+          const tourPreviewId = search.get('preview_id') || search.get('p');
           return {
             page: 'tour-detail',
-            slug: search.get('p'),
+            slug: tourPreviewId,
             isPreview: true,
-            previewId: search.get('p')
+            previewId: tourPreviewId
+          };
+        }
+
+        // Soporte a Vista Previa nativa de Entradas de Blog de WordPress
+        // (?p=2246&preview=true, ?preview_id=2246&preview=true, /slug/?preview=true, o /?p=2246)
+        const postType = search.get('post_type');
+        const rawP = search.get('p') || '';
+        const isNumericP = /^\d+$/.test(rawP);
+        const postPreviewId = search.get('preview_id') || (isNumericP ? rawP : null);
+        const isWpPreview = search.get('preview') === 'true' || search.has('preview_id');
+
+        if ((!postType || postType === 'post') && (postPreviewId || (isWpPreview && p && p !== '/' && p !== '/index.html' && !p.startsWith('/tours/')))) {
+          const cleanPreviewSlug = (p && p !== '/' && p !== '/index.html')
+            ? p.replace(/^\/blog\//, '').replace(/^\/\d{4}\/\d{2}\/\d{2}\//, '').replace(/^\/|\/$/g, '')
+            : null;
+          return {
+            page: 'blog-post',
+            slug: cleanPreviewSlug || postPreviewId,
+            isPreview: isWpPreview || isNumericP,
+            previewId: postPreviewId
           };
         }
 
@@ -440,14 +461,25 @@
         if (search.get('v')) return { page: 'tour-detail', slug: search.get('v') };
 
         // Soporte a paths (RUTAS LIMPIAS)
-        if (p.startsWith('/tours/')) return { page: 'tour-detail', slug: p.replace('/tours/', '') };
-        if (p.startsWith('/blog/') && p !== '/blog/') return { page: 'blog-post', slug: p.replace('/blog/', '') };
+        if (p.startsWith('/tours/')) return { page: 'tour-detail', slug: p.replace('/tours/', '').replace(/\/$/, '') };
+        if (p.startsWith('/blog/') && p !== '/blog/') return { page: 'blog-post', slug: p.replace('/blog/', '').replace(/\/$/, '') };
         
         if (p === '/tours' || p === '/tours/') return { page: 'tours', slug: null };
         if (p === '/about' || p === '/about/') return { page: 'about', slug: null };
         if (p === '/contact' || p === '/contact/') return { page: 'contact', slug: null };
         if (p === '/blog' || p === '/blog/') return { page: 'blog', slug: null };
+        if (p === '/faq' || p === '/faq/') return { page: 'faq', slug: null };
+        if (p === '/privacy' || p === '/privacy/') return { page: 'privacy', slug: null };
         if (p === '/checkout' || p === '/checkout/') return { page: 'checkout', slug: null };
+
+        // Soporte a permalinks nativos de entradas de WordPress (ej. /tulum-sin-playa-que-hacer-en-un-dia/ o /2025/07/04/slug/)
+        const cleanPath = p.replace(/^\/|\/$/g, '');
+        if (cleanPath && cleanPath !== 'index.html' && !cleanPath.includes('.')) {
+          const postSlug = cleanPath.replace(/^\d{4}\/\d{2}\/\d{2}\//, '');
+          if (postSlug && !postSlug.includes('/')) {
+            return { page: 'blog-post', slug: postSlug };
+          }
+        }
         
         return { page: 'home', slug: null };
       };

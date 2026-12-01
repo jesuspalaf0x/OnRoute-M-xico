@@ -424,74 +424,185 @@ const ArticleAudioPlayer = ({ lang, text }) => {
   );
 };
 
-// BLOG POST — lee el artículo seleccionado de window._selectedPost
-const BlogPostPage = ({ lang, setPage, routeSlug }) => {
+// BLOG POST — lee el artículo seleccionado de window._selectedPost o carga borrador/publicado desde WP
+const BlogPostPage = ({ lang, setPage, routeSlug, isPreview, previewId }) => {
   const accent = '#1FA84A';
   const CONTENT_W = 720;
-  const [post, setPost] = React.useState(window._selectedPost || null);
-  const [loading, setLoading] = React.useState(!window._selectedPost && !!routeSlug);
-  const [error, setError] = React.useState(false);
+  const cleanSlug = routeSlug ? String(routeSlug).replace(/^\/|\/$/g, '') : '';
+  const initialSelected = !isPreview && window._selectedPost && (!cleanSlug || window._selectedPost.slug === cleanSlug || String(window._selectedPost.id) === cleanSlug)
+    ? window._selectedPost
+    : null;
+  const [post, setPost] = React.useState(initialSelected);
+  const [loading, setLoading] = React.useState(!initialSelected && !!(cleanSlug || previewId));
+  const [error, setError] = React.useState(null);
+
+  const mapRestPost = (p) => {
+    const img = p._embedded && p._embedded['wp:featuredmedia'] && p._embedded['wp:featuredmedia'][0]
+      ? p._embedded['wp:featuredmedia'][0].source_url
+      : null;
+    const cats = p._embedded && p._embedded['wp:term'] && p._embedded['wp:term'][0] ? p._embedded['wp:term'][0] : [];
+    const cat = cats.length > 0 ? cats[0].name : 'OnRoute';
+    const excerpt = (p.excerpt?.rendered || '').replace(/<[^>]+>/g, '').replace(/&#8230;/g, '…').trim();
+    const contentHtml = p.content?.rendered || '';
+    const wordCount = contentHtml.replace(/<[^>]+>/g, '').trim().split(/\s+/).filter(Boolean).length;
+    const readMin = Math.max(1, Math.ceil(wordCount / 200));
+
+    const authorData = p._embedded && p._embedded.author && p._embedded.author[0] ? p._embedded.author[0] : null;
+    const author = {
+      name: authorData ? authorData.name : 'Equipo OnRoute',
+      avatar: authorData && authorData.avatar_urls ? authorData.avatar_urls['96'] : null,
+      role: authorData && authorData.description ? authorData.description : 'Redactor de viajes',
+    };
+
+    const terms = p._embedded && p._embedded['wp:term'] ? p._embedded['wp:term'] : [];
+    const tags = terms.length > 1 && Array.isArray(terms[1]) ? terms[1].map(t => t.name) : [];
+
+    return {
+      id: p.id,
+      status: p.status || 'publish',
+      slug: p.slug,
+      t: (p.title?.rendered || '').replace(/<[^>]+>/g, ''),
+      excerpt,
+      content: contentHtml,
+      cat,
+      readMin,
+      wordCount,
+      author,
+      tags,
+      img,
+      isURL: !!img,
+      link: p.link,
+      date: new Date(p.date || Date.now()).toLocaleDateString('es-MX', { month: 'short', day: 'numeric', year: 'numeric' }),
+    };
+  };
+
+  const mapPreviewPost = (d) => {
+    const contentHtml = d.content || '';
+    const wordCount = contentHtml.replace(/<[^>]+>/g, '').trim().split(/\s+/).filter(Boolean).length;
+    const readMin = Math.max(1, Math.ceil(wordCount / 200));
+    return {
+      id: d.id,
+      status: d.status || 'draft',
+      slug: d.slug || '',
+      t: d.title || '(Sin título)',
+      excerpt: d.excerpt || '',
+      content: contentHtml,
+      cat: d.category || 'OnRoute',
+      readMin,
+      wordCount,
+      author: {
+        name: d.author?.name || 'Equipo OnRoute',
+        avatar: d.author?.avatar || null,
+        role: d.author?.role || 'Redactor de viajes',
+      },
+      tags: Array.isArray(d.tags) ? d.tags : [],
+      img: d.featured_image || null,
+      isURL: !!d.featured_image,
+      link: d.link || '',
+      date: new Date(d.date || Date.now()).toLocaleDateString('es-MX', { month: 'short', day: 'numeric', year: 'numeric' }),
+    };
+  };
 
   React.useEffect(() => {
-    if (!post && routeSlug) {
-      fetch(`https://onroutemx.com/wp-json/wp/v2/posts?_embed=true&slug=${routeSlug}`)
-        .then(res => res.json())
-        .then(data => {
-          if (data && data.length > 0) {
-            const p = data[0];
-            const img = p._embedded && p._embedded['wp:featuredmedia'] ? p._embedded['wp:featuredmedia'][0].source_url : null;
-            const cats = p._embedded && p._embedded['wp:term'] ? p._embedded['wp:term'][0] : [];
-            const cat = cats.length > 0 ? cats[0].name : 'OnRoute';
-            const excerpt = p.excerpt.rendered.replace(/<[^>]+>/g, '').replace(/&#8230;/g, '…').trim();
-            const wordCount = p.content.rendered.replace(/<[^>]+>/g, '').split(' ').length;
-            const readMin = Math.max(1, Math.ceil(wordCount / 200));
-            
-            const authorData = p._embedded && p._embedded.author ? p._embedded.author[0] : null;
-            const author = {
-              name: authorData ? authorData.name : 'Equipo OnRoute',
-              avatar: authorData && authorData.avatar_urls ? authorData.avatar_urls['96'] : null,
-              role: authorData && authorData.description ? authorData.description : 'Redactor de viajes',
-            };
-            
-            const terms = p._embedded && p._embedded['wp:term'] ? p._embedded['wp:term'] : [];
-            const tags = terms.length > 1 ? terms[1].map(t => t.name) : [];
+    let cancelled = false;
 
-            const mapped = {
-              id: p.id,
-              slug: p.slug,
-              t: p.title.rendered,
-              excerpt,
-              content: p.content.rendered,
-              cat,
-              readMin,
-              wordCount,
-              author,
-              tags,
-              img,
-              isURL: !!img,
-              link: p.link,
-              date: new Date(p.date).toLocaleDateString('es-MX', { month: 'short', day: 'numeric', year: 'numeric' }),
-            };
-            setPost(mapped);
-            window._selectedPost = mapped;
-          } else {
-            setError(true);
+    const loadPublicPost = async () => {
+      const targetId = previewId || (/^\d+$/.test(cleanSlug) ? cleanSlug : null);
+      if (targetId) {
+        const res = await fetch(`https://onroutemx.com/wp-json/wp/v2/posts/${encodeURIComponent(targetId)}?_embed=true`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.id) return mapRestPost(data);
+        }
+      }
+      if (cleanSlug && !/^\d+$/.test(cleanSlug)) {
+        const res = await fetch(`https://onroutemx.com/wp-json/wp/v2/posts?_embed=true&slug=${encodeURIComponent(cleanSlug)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data) && data.length > 0) return mapRestPost(data[0]);
+        }
+      }
+      return null;
+    };
+
+    const loadPreviewPost = async () => {
+      const qs = previewId
+        ? `id=${encodeURIComponent(previewId)}`
+        : (cleanSlug ? `slug=${encodeURIComponent(cleanSlug)}` : '');
+      if (!qs) return null;
+      const res = await fetch(`https://onroutemx.com/wp-admin/admin-ajax.php?action=onroute_post_preview&${qs}`, {
+        credentials: 'include',
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json && json.success && json.data) {
+          return mapPreviewPost(json.data);
+        }
+      }
+      return null;
+    };
+
+    const run = async () => {
+      if (!isPreview && window._selectedPost && (!cleanSlug || window._selectedPost.slug === cleanSlug || String(window._selectedPost.id) === cleanSlug)) {
+        setPost(window._selectedPost);
+        setLoading(false);
+        setError(null);
+        return;
+      }
+
+      setLoading(true);
+      setError(null);
+
+      try {
+        let loaded = null;
+        if (isPreview) {
+          loaded = await loadPreviewPost().catch(() => null);
+          if (!loaded) {
+            loaded = await loadPublicPost().catch(() => null);
           }
-          setLoading(false);
-        })
-        .catch(err => {
-          console.error(err);
-          setError(true);
-          setLoading(false);
-        });
-    }
-  }, [post, routeSlug]);
+        } else {
+          loaded = await loadPublicPost().catch(() => null);
+          if (!loaded && (previewId || cleanSlug)) {
+            loaded = await loadPreviewPost().catch(() => null);
+          }
+        }
+
+        if (cancelled) return;
+        if (loaded) {
+          setPost(loaded);
+          if (!isPreview) window._selectedPost = loaded;
+        } else {
+          setError(
+            isPreview
+              ? (lang === 'es'
+                  ? 'No se pudo cargar la vista previa. Verifica que tengas sesión iniciada como administrador en wp-admin.'
+                  : 'Could not load preview. Please make sure you are logged in to wp-admin.')
+              : (lang === 'es' ? 'Artículo no encontrado.' : 'Article not found.')
+          );
+        }
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) {
+          setError(lang === 'es' ? 'Error al cargar el artículo.' : 'Error loading article.');
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    run();
+    return () => { cancelled = true; };
+  }, [cleanSlug, isPreview, previewId]);
 
   if (loading) {
     return (
       <section style={{ padding: '80px 40px', textAlign: 'center' }}>
         <div style={{ width: 32, height: 32, border: `3px solid ${accent}`, borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite', margin: '0 auto 16px' }} />
-        <p style={{ color: 'rgba(10,10,10,0.5)', fontSize: 14 }}>{lang === 'es' ? 'Cargando artículo...' : 'Loading article...'}</p>
+        <p style={{ color: 'rgba(10,10,10,0.5)', fontSize: 14 }}>
+          {isPreview
+            ? (lang === 'es' ? 'Cargando vista previa de la entrada...' : 'Loading post preview...')
+            : (lang === 'es' ? 'Cargando artículo...' : 'Loading article...')}
+        </p>
         <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
       </section>
     );
@@ -499,11 +610,26 @@ const BlogPostPage = ({ lang, setPage, routeSlug }) => {
 
   if (error || !post) {
     return (
-      <section style={{ padding: '80px 40px', textAlign: 'center' }}>
-        <p style={{ color: 'rgba(10,10,10,0.5)' }}>{lang === 'es' ? 'Artículo no encontrado.' : 'Article not found.'}</p>
-        <button onClick={() => setPage('blog')} style={{ marginTop: 16, padding: '10px 20px', borderRadius: 8, border: 'none', background: accent, color: '#fff', cursor: 'pointer', fontWeight: 700 }}>
-          {lang === 'es' ? 'Volver al Blog' : 'Back to Blog'}
-        </button>
+      <section style={{ padding: '80px 40px', textAlign: 'center', maxWidth: 560, margin: '0 auto' }}>
+        {isPreview && previewId && (
+          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: '#b45309', marginBottom: 8 }}>
+            Vista previa · Entrada #{previewId}
+          </div>
+        )}
+        <p style={{ color: 'rgba(10,10,10,0.6)', lineHeight: 1.6 }}>{typeof error === 'string' ? error : (lang === 'es' ? 'Artículo no encontrado.' : 'Article not found.')}</p>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap', marginTop: 18 }}>
+          {isPreview && previewId && (
+            <a
+              href={`https://onroutemx.com/wp-admin/post.php?post=${encodeURIComponent(previewId)}&action=edit`}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', borderRadius: 8, background: '#0a1f12', color: '#fff', textDecoration: 'none', fontWeight: 700, fontSize: 13 }}
+            >
+              Volver al editor en WordPress
+            </a>
+          )}
+          <button onClick={() => setPage('blog')} style={{ padding: '10px 20px', borderRadius: 8, border: 'none', background: accent, color: '#fff', cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>
+            {lang === 'es' ? 'Volver al Blog' : 'Back to Blog'}
+          </button>
+        </div>
       </section>
     );
   }
@@ -516,6 +642,19 @@ const BlogPostPage = ({ lang, setPage, routeSlug }) => {
 
   return (
     <>
+      {isPreview && (
+        <div style={{ background: '#fef3c7', borderBottom: '1px solid #f59e0b', padding: '10px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, fontSize: 13, color: '#78350f' }}>
+          <span>
+            <strong>Modo vista previa</strong> · Entrada #{post.id} ({post.status === 'publish' ? 'Publicada' : 'Borrador'}) — solo visible para administradores con sesión activa.
+          </span>
+          <a
+            href={`https://onroutemx.com/wp-admin/post.php?post=${encodeURIComponent(post.id)}&action=edit`}
+            style={{ background: '#78350f', color: '#fff', padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 700, textDecoration: 'none' }}
+          >
+            Editar en WordPress →
+          </a>
+        </div>
+      )}
       <article style={{ padding: '32px 40px 70px', maxWidth: CONTENT_W, margin: '0 auto' }}>
         {/* Fecha de publicación + categoría principal — alineadas al ancho de contenido */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>

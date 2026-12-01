@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OnRoute México - Tours y Actividades (Reemplazo seguro de JetEngine)
  * Description: Registra de forma nativa el tipo de contenido Tours y Actividades, sus taxonomías, metaboxes, tabulador de tarifas dinámicas (CSV) y campo REST mis_datos sin depender de JetEngine.
- * Version: 1.4.3
+ * Version: 1.4.4
  * Author: OnRoute México
  */
 
@@ -322,6 +322,82 @@ add_action( 'wp_ajax_onroute_tour_preview', function () {
         'content'        => apply_filters( 'the_content', $post->post_content ),
         'featured_image' => $thumb_url ? $thumb_url : '',
         'mis_datos'      => get_post_meta( $post_id ),
+    ] );
+} );
+
+/**
+ * 2b-bis. Endpoint solo para usuarios logueados con permiso de edición (wp_ajax sin nopriv)
+ * Permite que la SPA React muestre la vista previa real de cualquier Entrada de blog (borrador
+ * o cambios autoguardados sin publicar) al hacer clic en "Previsualizar" desde wp-admin.
+ */
+add_action( 'wp_ajax_onroute_post_preview', function () {
+    $post_id = isset( $_GET['id'] ) ? absint( $_GET['id'] ) : 0;
+    $slug    = isset( $_GET['slug'] ) ? sanitize_title( wp_unslash( $_GET['slug'] ) ) : '';
+
+    $post = null;
+    if ( $post_id ) {
+        $post = get_post( $post_id );
+    } elseif ( $slug !== '' ) {
+        $matches = get_posts( [
+            'name'        => $slug,
+            'post_type'   => 'post',
+            'post_status' => [ 'publish', 'draft', 'pending', 'future', 'private' ],
+            'numberposts' => 1,
+        ] );
+        if ( ! empty( $matches ) ) {
+            $post = $matches[0];
+        }
+    }
+
+    if ( ! $post || $post->post_type !== 'post' ) {
+        wp_send_json_error( [ 'message' => 'Entrada no encontrada' ], 404 );
+    }
+
+    if ( ! current_user_can( 'edit_post', $post->ID ) ) {
+        wp_send_json_error( [ 'message' => 'No autorizado' ], 403 );
+    }
+
+    // Si existe un autoguardado más reciente (cambios sin guardar en el editor), mostrarlo
+    $source   = $post;
+    $autosave = wp_get_post_autosave( $post->ID );
+    if ( $autosave && strtotime( $autosave->post_modified_gmt ) >= strtotime( $post->post_modified_gmt ) ) {
+        $source = $autosave;
+    }
+
+    $thumb_url = get_the_post_thumbnail_url( $post->ID, 'full' );
+    $cats      = get_the_category( $post->ID );
+    $cat_name  = ! empty( $cats ) ? $cats[0]->name : 'OnRoute';
+    $tags_raw  = get_the_tags( $post->ID );
+    $tags      = [];
+    if ( is_array( $tags_raw ) ) {
+        foreach ( $tags_raw as $tg ) {
+            $tags[] = $tg->name;
+        }
+    }
+
+    $author_id = (int) $post->post_author;
+    $raw_excerpt = trim( wp_strip_all_tags( $source->post_excerpt ) );
+    if ( $raw_excerpt === '' ) {
+        $raw_excerpt = wp_trim_words( wp_strip_all_tags( $source->post_content ), 28, '…' );
+    }
+
+    wp_send_json_success( [
+        'id'             => $post->ID,
+        'status'         => $post->post_status,
+        'slug'           => $post->post_name,
+        'title'          => html_entity_decode( get_the_title( $source ), ENT_QUOTES, 'UTF-8' ),
+        'excerpt'        => html_entity_decode( $raw_excerpt, ENT_QUOTES, 'UTF-8' ),
+        'content'        => apply_filters( 'the_content', $source->post_content ),
+        'featured_image' => $thumb_url ? $thumb_url : '',
+        'category'       => $cat_name,
+        'tags'           => $tags,
+        'date'           => $post->post_date,
+        'link'           => get_permalink( $post->ID ),
+        'author'         => [
+            'name'   => get_the_author_meta( 'display_name', $author_id ) ?: 'Equipo OnRoute',
+            'avatar' => get_avatar_url( $author_id, [ 'size' => 96 ] ) ?: '',
+            'role'   => get_the_author_meta( 'description', $author_id ) ?: 'Redactor de viajes',
+        ],
     ] );
 } );
 
