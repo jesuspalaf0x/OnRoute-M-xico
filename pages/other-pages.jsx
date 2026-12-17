@@ -63,10 +63,81 @@ const AboutPage = ({ lang }) => {
   );
 };
 
+const CONTACT_INITIAL_FORM = {
+  first_name: '',
+  last_name: '',
+  phone: '',
+  email: '',
+  inquiry_type: 'traslado',
+  message: '',
+  website_hp: '',
+};
+
 const ContactPage = ({ lang }) => {
   const accent = '#1FA84A';
-  const [form, setForm] = React.useState({ name: '', email: '', service: 'traslado', msg: '' });
+  const [form, setForm] = React.useState(CONTACT_INITIAL_FORM);
+  const [submitting, setSubmitting] = React.useState(false);
   const [sent, setSent] = React.useState(false);
+  const [successMsg, setSuccessMsg] = React.useState('');
+  const [errorMsg, setErrorMsg] = React.useState('');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting) return;
+
+    setSubmitting(true);
+    setErrorMsg('');
+
+    try {
+      const res = await fetch('https://crmclientes.onroutemx.com/api/public/leads', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: JSON.stringify({
+          first_name: form.first_name.trim(),
+          last_name: form.last_name.trim(),
+          phone: form.phone.trim(),
+          email: form.email.trim(),
+          inquiry_type: form.inquiry_type,
+          message: form.message.trim(),
+          page_url: window.location.href,
+          source: 'onroutemx_contact',
+          website_hp: form.website_hp,
+        }),
+      });
+
+      let data = null;
+      try {
+        data = await res.json();
+      } catch (_) {
+        data = null;
+      }
+
+      if (res.ok && data && data.ok) {
+        setForm(CONTACT_INITIAL_FORM);
+        setSuccessMsg(typeof data.message === 'string' ? data.message : '');
+        setSent(true);
+      } else {
+        const apiError = data && typeof data.error === 'string' && data.error.trim()
+          ? data.error.trim()
+          : (lang === 'es'
+              ? 'No pudimos enviar tu solicitud en este momento. Por favor intenta de nuevo.'
+              : 'We could not send your request right now. Please try again.');
+        setErrorMsg(apiError);
+      }
+    } catch (_) {
+      setErrorMsg(
+        lang === 'es'
+          ? 'Ocurrió un error de conexión al enviar tu mensaje. Por favor intenta de nuevo.'
+          : 'A connection error occurred while sending your message. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <>
       <window.PageHero
@@ -100,32 +171,136 @@ const ContactPage = ({ lang }) => {
               ))}
             </div>
 
-            <form onSubmit={e => { e.preventDefault(); setSent(true); }} style={{ background: '#fff', padding: 28, borderRadius: 14, border: '1px solid rgba(10,10,10,0.06)' }}>
+            <form onSubmit={handleSubmit} style={{ position: 'relative', background: '#fff', padding: 28, borderRadius: 14, border: '1px solid rgba(10,10,10,0.06)' }}>
               <h3 style={{ fontSize: 22, fontWeight: 800, margin: 0, letterSpacing: -0.6, fontFamily: 'Archivo, sans-serif' }}>{lang === 'es' ? 'Escríbenos' : 'Send a message'}</h3>
               <p style={{ fontSize: 12, color: 'rgba(10,10,10,0.6)', marginTop: 6 }}>{lang === 'es' ? 'Respondemos en menos de 2 horas hábiles.' : 'We reply in under 2 business hours.'}</p>
               {sent ? (
-                <div style={{ marginTop: 24, padding: 28, background: '#f0f7f2', borderRadius: 10, textAlign: 'center' }}>
+                <div role="status" aria-live="polite" style={{ marginTop: 24, padding: 28, background: '#f0f7f2', borderRadius: 10, border: '1px solid rgba(31,168,74,0.18)', textAlign: 'center' }}>
                   <div style={{ width: 48, height: 48, borderRadius: '50%', background: accent, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px' }}>
                     <window.Icon name="check" size={24} stroke={3} />
                   </div>
-                  <div style={{ fontSize: 16, fontWeight: 700, fontFamily: 'Archivo, sans-serif', letterSpacing: -0.3 }}>{lang === 'es' ? '¡Mensaje enviado!' : 'Message sent!'}</div>
-                  <div style={{ fontSize: 12, color: 'rgba(10,10,10,0.6)', marginTop: 6 }}>{lang === 'es' ? 'Te respondemos pronto a tu email.' : "We'll reply to your email shortly."}</div>
+                  <div style={{ fontSize: 16, fontWeight: 700, fontFamily: 'Archivo, sans-serif', letterSpacing: -0.3, color: '#0a1f12' }}>
+                    {lang === 'es' ? '¡Mensaje enviado!' : 'Message sent!'}
+                  </div>
+                  <div style={{ fontSize: 13, color: 'rgba(10,10,10,0.68)', marginTop: 8, lineHeight: 1.55 }}>
+                    {successMsg || (lang === 'es'
+                      ? 'Gracias por escribirnos. Recibimos tu solicitud y nuestro equipo te responderá muy pronto.'
+                      : 'Thank you for reaching out. We received your request and our team will get back to you shortly.')}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setSent(false); setSuccessMsg(''); setErrorMsg(''); }}
+                    style={{ marginTop: 18, padding: '9px 16px', borderRadius: 8, border: '1px solid rgba(15,107,46,0.28)', background: '#fff', color: '#0F6B2E', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter, sans-serif' }}
+                  >
+                    {lang === 'es' ? 'Enviar otro mensaje' : 'Send another message'}
+                  </button>
                 </div>
               ) : (
                 <>
-                  <div className="resp-split" style={{ marginTop: 20, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                    <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder={lang === 'es' ? 'Tu nombre' : 'Your name'} style={formInput} />
-                    <input required type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="you@email.com" style={formInput} />
+                  <div aria-hidden="true" style={{ position: 'absolute', left: '-9999px', top: 'auto', width: 1, height: 1, overflow: 'hidden', opacity: 0, pointerEvents: 'none' }}>
+                    <input
+                      type="text"
+                      name="website_hp"
+                      value={form.website_hp}
+                      onChange={e => setForm({ ...form, website_hp: e.target.value })}
+                      tabIndex={-1}
+                      autoComplete="off"
+                      aria-hidden="true"
+                    />
                   </div>
-                  <select value={form.service} onChange={e => setForm({ ...form, service: e.target.value })} style={{ ...formInput, marginTop: 10, width: '100%' }}>
+                  <div className="resp-split contact-form-row" style={{ marginTop: 20, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <input
+                      type="text"
+                      name="first_name"
+                      autoComplete="given-name"
+                      aria-label={lang === 'es' ? 'Nombre' : 'First name'}
+                      required
+                      value={form.first_name}
+                      onChange={e => setForm({ ...form, first_name: e.target.value })}
+                      placeholder={lang === 'es' ? 'Nombre' : 'First name'}
+                      style={formInput}
+                    />
+                    <input
+                      type="text"
+                      name="last_name"
+                      autoComplete="family-name"
+                      aria-label={lang === 'es' ? 'Apellido' : 'Last name'}
+                      required
+                      value={form.last_name}
+                      onChange={e => setForm({ ...form, last_name: e.target.value })}
+                      placeholder={lang === 'es' ? 'Apellido' : 'Last name'}
+                      style={formInput}
+                    />
+                  </div>
+                  <input
+                    type="tel"
+                    name="phone"
+                    autoComplete="tel"
+                    aria-label={lang === 'es' ? 'Número de teléfono' : 'Phone number'}
+                    required
+                    value={form.phone}
+                    onChange={e => setForm({ ...form, phone: e.target.value })}
+                    placeholder={lang === 'es' ? 'Número de teléfono / WhatsApp' : 'Phone number / WhatsApp'}
+                    style={{ ...formInput, marginTop: 10, width: '100%' }}
+                  />
+                  <input
+                    type="email"
+                    name="email"
+                    autoComplete="email"
+                    aria-label={lang === 'es' ? 'Correo electrónico' : 'Email'}
+                    required
+                    value={form.email}
+                    onChange={e => setForm({ ...form, email: e.target.value })}
+                    placeholder="you@email.com"
+                    style={{ ...formInput, marginTop: 10, width: '100%' }}
+                  />
+                  <select
+                    name="inquiry_type"
+                    aria-label={lang === 'es' ? 'Motivo de contacto' : 'Inquiry type'}
+                    required
+                    value={form.inquiry_type}
+                    onChange={e => setForm({ ...form, inquiry_type: e.target.value })}
+                    style={{ ...formInput, marginTop: 10, width: '100%' }}
+                  >
                     <option value="traslado">{lang === 'es' ? 'Traslado aeropuerto' : 'Airport transfer'}</option>
                     <option value="tour">{lang === 'es' ? 'Tour / experiencia' : 'Tour / experience'}</option>
                     <option value="evento">{lang === 'es' ? 'Grupo o evento' : 'Group or event'}</option>
                     <option value="otro">{lang === 'es' ? 'Otro' : 'Other'}</option>
                   </select>
-                  <textarea required rows={5} value={form.msg} onChange={e => setForm({ ...form, msg: e.target.value })} placeholder={lang === 'es' ? 'Cuéntanos sobre tu viaje...' : 'Tell us about your trip...'} style={{ ...formInput, marginTop: 10, width: '100%', resize: 'vertical', fontFamily: 'Inter, sans-serif' }} />
-                  <button type="submit" style={{ marginTop: 14, width: '100%', padding: '14px', borderRadius: 10, border: 'none', background: accent, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Inter, sans-serif' }}>
-                    {lang === 'es' ? 'Enviar mensaje' : 'Send message'}
+                  <textarea
+                    name="message"
+                    aria-label={lang === 'es' ? 'Mensaje' : 'Message'}
+                    required
+                    rows={5}
+                    value={form.message}
+                    onChange={e => setForm({ ...form, message: e.target.value })}
+                    placeholder={lang === 'es' ? 'Cuéntanos sobre tu viaje...' : 'Tell us about your trip...'}
+                    style={{ ...formInput, marginTop: 10, width: '100%', resize: 'vertical', fontFamily: 'Inter, sans-serif' }}
+                  />
+                  {errorMsg && (
+                    <div role="alert" style={{ marginTop: 12, padding: '12px 14px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: 12.5, lineHeight: 1.5 }}>
+                      <div style={{ fontWeight: 600 }}>{errorMsg}</div>
+                      <div style={{ marginTop: 6, color: '#7f1d1d' }}>
+                        {lang === 'es' ? 'También puedes escribirnos directo por ' : 'You can also reach us directly on '}
+                        <a
+                          href="https://wa.me/529841068542"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: '#0F6B2E', fontWeight: 700, textDecoration: 'underline' }}
+                        >
+                          WhatsApp (+52 984 106 8542)
+                        </a>.
+                      </div>
+                    </div>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    style={{ marginTop: 14, width: '100%', padding: '14px', borderRadius: 10, border: 'none', background: accent, color: '#fff', fontSize: 13, fontWeight: 700, cursor: submitting ? 'not-allowed' : 'pointer', opacity: submitting ? 0.7 : 1, fontFamily: 'Inter, sans-serif', transition: 'opacity 0.15s ease' }}
+                  >
+                    {submitting
+                      ? (lang === 'es' ? 'Enviando...' : 'Sending...')
+                      : (lang === 'es' ? 'Enviar mensaje' : 'Send message')}
                   </button>
                 </>
               )}

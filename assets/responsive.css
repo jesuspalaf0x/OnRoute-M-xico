@@ -36,6 +36,7 @@
 
   /* Grids */
   .resp-split { display: grid !important; grid-template-columns: 1fr !important; gap: 30px !important; }
+  .resp-split.contact-form-row { gap: 10px !important; }
   .resp-grid-4 { display: grid !important; grid-template-columns: repeat(2, 1fr) !important; gap: 16px !important; }
   .resp-grid-3 { display: grid !important; grid-template-columns: repeat(2, 1fr) !important; gap: 16px !important; }
   .resp-grid-2 { display: grid !important; grid-template-columns: 1fr !important; gap: 20px !important; }
