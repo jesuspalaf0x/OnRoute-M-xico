@@ -63,6 +63,96 @@ const AboutPage = ({ lang }) => {
   );
 };
 
+const CONTACT_COUNTRIES = [
+  { iso: 'MX', iso3: 'MEX', dial: '+52', flag: '🇲🇽', nameEs: 'México', nameEn: 'Mexico', aliases: ['MXN'] },
+  { iso: 'US', iso3: 'USA', dial: '+1', flag: '🇺🇸', nameEs: 'Estados Unidos', nameEn: 'United States', aliases: ['USD', 'EEUU', 'EE.UU.', 'EUA'] },
+  { iso: 'CA', iso3: 'CAN', dial: '+1', flag: '🇨🇦', nameEs: 'Canadá', nameEn: 'Canada', aliases: ['CAD'] },
+  { iso: 'ES', iso3: 'ESP', dial: '+34', flag: '🇪🇸', nameEs: 'España', nameEn: 'Spain', aliases: ['EUR'] },
+  { iso: 'CO', iso3: 'COL', dial: '+57', flag: '🇨🇴', nameEs: 'Colombia', nameEn: 'Colombia', aliases: ['COP'] },
+  { iso: 'AR', iso3: 'ARG', dial: '+54', flag: '🇦🇷', nameEs: 'Argentina', nameEn: 'Argentina', aliases: ['ARS'] },
+  { iso: 'CL', iso3: 'CHL', dial: '+56', flag: '🇨🇱', nameEs: 'Chile', nameEn: 'Chile', aliases: ['CLP'] },
+  { iso: 'PE', iso3: 'PER', dial: '+51', flag: '🇵🇪', nameEs: 'Perú', nameEn: 'Peru', aliases: ['PEN'] },
+  { iso: 'BR', iso3: 'BRA', dial: '+55', flag: '🇧🇷', nameEs: 'Brasil', nameEn: 'Brazil', aliases: ['BRL'] },
+  { iso: 'GB', iso3: 'GBR', dial: '+44', flag: '🇬🇧', nameEs: 'Reino Unido', nameEn: 'United Kingdom', aliases: ['UK', 'GBP', 'Inglaterra', 'England'] },
+  { iso: 'FR', iso3: 'FRA', dial: '+33', flag: '🇫🇷', nameEs: 'Francia', nameEn: 'France', aliases: ['EUR'] },
+  { iso: 'DE', iso3: 'DEU', dial: '+49', flag: '🇩🇪', nameEs: 'Alemania', nameEn: 'Germany', aliases: ['GER', 'EUR', 'Deutschland'] },
+  { iso: 'IT', iso3: 'ITA', dial: '+39', flag: '🇮🇹', nameEs: 'Italia', nameEn: 'Italy', aliases: ['EUR'] },
+  { iso: 'GT', iso3: 'GTM', dial: '+502', flag: '🇬🇹', nameEs: 'Guatemala', nameEn: 'Guatemala', aliases: ['GTQ'] },
+  { iso: 'CR', iso3: 'CRI', dial: '+506', flag: '🇨🇷', nameEs: 'Costa Rica', nameEn: 'Costa Rica', aliases: ['CRC'] },
+  { iso: 'PA', iso3: 'PAN', dial: '+507', flag: '🇵🇦', nameEs: 'Panamá', nameEn: 'Panama', aliases: ['PAB'] },
+  { iso: 'DO', iso3: 'DOM', dial: '+1', flag: '🇩🇴', nameEs: 'República Dominicana', nameEn: 'Dominican Republic', aliases: ['DOP', 'RD'] },
+  { iso: 'EC', iso3: 'ECU', dial: '+593', flag: '🇪🇨', nameEs: 'Ecuador', nameEn: 'Ecuador', aliases: ['USD'] },
+  { iso: 'UY', iso3: 'URY', dial: '+598', flag: '🇺🇾', nameEs: 'Uruguay', nameEn: 'Uruguay', aliases: ['UYU'] },
+  { iso: 'VE', iso3: 'VEN', dial: '+58', flag: '🇻🇪', nameEs: 'Venezuela', nameEn: 'Venezuela', aliases: ['VES'] },
+  { iso: 'SV', iso3: 'SLV', dial: '+503', flag: '🇸🇻', nameEs: 'El Salvador', nameEn: 'El Salvador', aliases: ['USD'] },
+  { iso: 'HN', iso3: 'HND', dial: '+504', flag: '🇭🇳', nameEs: 'Honduras', nameEn: 'Honduras', aliases: ['HNL'] },
+  { iso: 'NI', iso3: 'NIC', dial: '+505', flag: '🇳🇮', nameEs: 'Nicaragua', nameEn: 'Nicaragua', aliases: ['NIO'] },
+  { iso: 'BZ', iso3: 'BLZ', dial: '+501', flag: '🇧🇿', nameEs: 'Belice', nameEn: 'Belize', aliases: ['BZD'] },
+  { iso: 'BO', iso3: 'BOL', dial: '+591', flag: '🇧🇴', nameEs: 'Bolivia', nameEn: 'Bolivia', aliases: ['BOB'] },
+  { iso: 'PY', iso3: 'PRY', dial: '+595', flag: '🇵🇾', nameEs: 'Paraguay', nameEn: 'Paraguay', aliases: ['PYG'] },
+  { iso: 'PR', iso3: 'PRI', dial: '+1', flag: '🇵🇷', nameEs: 'Puerto Rico', nameEn: 'Puerto Rico', aliases: ['USD'] },
+  { iso: 'CU', iso3: 'CUB', dial: '+53', flag: '🇨🇺', nameEs: 'Cuba', nameEn: 'Cuba', aliases: ['CUP'] },
+  { iso: 'NL', iso3: 'NLD', dial: '+31', flag: '🇳🇱', nameEs: 'Países Bajos', nameEn: 'Netherlands', aliases: ['EUR', 'Holanda', 'Holland', 'HOL'] },
+  { iso: 'CH', iso3: 'CHE', dial: '+41', flag: '🇨🇭', nameEs: 'Suiza', nameEn: 'Switzerland', aliases: ['CHF'] },
+  { iso: 'PT', iso3: 'PRT', dial: '+351', flag: '🇵🇹', nameEs: 'Portugal', nameEn: 'Portugal', aliases: ['EUR'] },
+  { iso: 'BE', iso3: 'BEL', dial: '+32', flag: '🇧🇪', nameEs: 'Bélgica', nameEn: 'Belgium', aliases: ['EUR'] },
+  { iso: 'AT', iso3: 'AUT', dial: '+43', flag: '🇦🇹', nameEs: 'Austria', nameEn: 'Austria', aliases: ['EUR'] },
+  { iso: 'SE', iso3: 'SWE', dial: '+46', flag: '🇸🇪', nameEs: 'Suecia', nameEn: 'Sweden', aliases: ['SEK'] },
+  { iso: 'NO', iso3: 'NOR', dial: '+47', flag: '🇳🇴', nameEs: 'Noruega', nameEn: 'Norway', aliases: ['NOK'] },
+  { iso: 'DK', iso3: 'DNK', dial: '+45', flag: '🇩🇰', nameEs: 'Dinamarca', nameEn: 'Denmark', aliases: ['DKK'] },
+  { iso: 'IE', iso3: 'IRL', dial: '+353', flag: '🇮🇪', nameEs: 'Irlanda', nameEn: 'Ireland', aliases: ['EUR'] },
+  { iso: 'PL', iso3: 'POL', dial: '+48', flag: '🇵🇱', nameEs: 'Polonia', nameEn: 'Poland', aliases: ['PLN'] },
+  { iso: 'AU', iso3: 'AUS', dial: '+61', flag: '🇦🇺', nameEs: 'Australia', nameEn: 'Australia', aliases: ['AUD'] },
+  { iso: 'NZ', iso3: 'NZL', dial: '+64', flag: '🇳🇿', nameEs: 'Nueva Zelanda', nameEn: 'New Zealand', aliases: ['NZD'] },
+  { iso: 'JP', iso3: 'JPN', dial: '+81', flag: '🇯🇵', nameEs: 'Japón', nameEn: 'Japan', aliases: ['JPY'] },
+  { iso: 'KR', iso3: 'KOR', dial: '+82', flag: '🇰🇷', nameEs: 'Corea del Sur', nameEn: 'South Korea', aliases: ['KRW'] },
+  { iso: 'IL', iso3: 'ISR', dial: '+972', flag: '🇮🇱', nameEs: 'Israel', nameEn: 'Israel', aliases: ['ILS'] },
+  { iso: 'AE', iso3: 'ARE', dial: '+971', flag: '🇦🇪', nameEs: 'Emiratos Árabes Unidos', nameEn: 'United Arab Emirates', aliases: ['UAE', 'AED'] },
+];
+
+const normalizeSearchText = (str) =>
+  String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+const filterContactCountries = (query) => {
+  const q = normalizeSearchText(query);
+  if (!q) return CONTACT_COUNTRIES;
+  const qDigits = q.replace(/^\+/, '');
+
+  return CONTACT_COUNTRIES
+    .map((country, idx) => {
+      const nameEs = normalizeSearchText(country.nameEs);
+      const nameEn = normalizeSearchText(country.nameEn);
+      const iso = normalizeSearchText(country.iso);
+      const iso3 = normalizeSearchText(country.iso3);
+      const dial = country.dial;
+      const dialDigits = dial.slice(1);
+      const aliases = (country.aliases || []).map(normalizeSearchText);
+
+      let rank = -1;
+      if (iso === q || iso3 === q || dial === q || (qDigits && dialDigits === qDigits) || aliases.includes(q)) {
+        rank = 0;
+      } else if (nameEs.startsWith(q) || nameEn.startsWith(q) || (qDigits && dialDigits.startsWith(qDigits)) || aliases.some(a => a.startsWith(q))) {
+        rank = 1;
+      } else if (nameEs.includes(q) || nameEn.includes(q) || iso3.includes(q) || (qDigits && dialDigits.includes(qDigits)) || aliases.some(a => a.includes(q))) {
+        rank = 2;
+      }
+      return { country, rank, idx };
+    })
+    .filter(item => item.rank !== -1)
+    .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
+    .map(item => item.country);
+};
+
+const detectDialCode = (phoneStr, fallbackDial) => {
+  const compact = String(phoneStr || '').replace(/\s+/g, '');
+  const dials = [...new Set(CONTACT_COUNTRIES.map(c => c.dial))].sort((a, b) => b.length - a.length);
+  return dials.find(d => compact.startsWith(d)) || fallbackDial;
+};
+
 const CONTACT_INITIAL_FORM = {
   first_name: '',
   last_name: '',
@@ -76,10 +166,54 @@ const CONTACT_INITIAL_FORM = {
 const ContactPage = ({ lang }) => {
   const accent = '#1FA84A';
   const [form, setForm] = React.useState(CONTACT_INITIAL_FORM);
+  const [selectedCountry, setSelectedCountry] = React.useState(CONTACT_COUNTRIES[0]);
+  const [countryOpen, setCountryOpen] = React.useState(false);
+  const [countryQuery, setCountryQuery] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
   const [sent, setSent] = React.useState(false);
   const [successMsg, setSuccessMsg] = React.useState('');
   const [errorMsg, setErrorMsg] = React.useState('');
+
+  const phoneWrapRef = React.useRef(null);
+  const countryBtnRef = React.useRef(null);
+  const countrySearchRef = React.useRef(null);
+  const phoneInputRef = React.useRef(null);
+
+  const filteredCountries = React.useMemo(
+    () => filterContactCountries(countryQuery),
+    [countryQuery]
+  );
+
+  React.useEffect(() => {
+    if (!countryOpen) return;
+    if (countrySearchRef.current) {
+      countrySearchRef.current.focus();
+    }
+    const handleOutside = (e) => {
+      if (phoneWrapRef.current && !phoneWrapRef.current.contains(e.target)) {
+        setCountryOpen(false);
+      }
+    };
+    const handleEscape = (e) => {
+      if (e.key === 'Escape') {
+        setCountryOpen(false);
+        if (countryBtnRef.current) countryBtnRef.current.focus();
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [countryOpen]);
+
+  const handleSelectCountry = (country) => {
+    setSelectedCountry(country);
+    setCountryOpen(false);
+    setCountryQuery('');
+    if (phoneInputRef.current) phoneInputRef.current.focus();
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -87,6 +221,11 @@ const ContactPage = ({ lang }) => {
 
     setSubmitting(true);
     setErrorMsg('');
+
+    const rawPhone = form.phone.trim();
+    const hasPlus = rawPhone.startsWith('+');
+    const formattedPhone = hasPlus ? rawPhone : `${selectedCountry.dial} ${rawPhone}`;
+    const countryCode = hasPlus ? detectDialCode(rawPhone, selectedCountry.dial) : selectedCountry.dial;
 
     try {
       const res = await fetch('https://crmclientes.onroutemx.com/api/public/leads', {
@@ -98,7 +237,8 @@ const ContactPage = ({ lang }) => {
         body: JSON.stringify({
           first_name: form.first_name.trim(),
           last_name: form.last_name.trim(),
-          phone: form.phone.trim(),
+          phone: formattedPhone,
+          country_code: countryCode,
           email: form.email.trim(),
           inquiry_type: form.inquiry_type,
           message: form.message.trim(),
@@ -117,6 +257,9 @@ const ContactPage = ({ lang }) => {
 
       if (res.ok && data && data.ok) {
         setForm(CONTACT_INITIAL_FORM);
+        setSelectedCountry(CONTACT_COUNTRIES[0]);
+        setCountryOpen(false);
+        setCountryQuery('');
         setSuccessMsg(typeof data.message === 'string' ? data.message : '');
         setSent(true);
       } else {
@@ -232,17 +375,171 @@ const ContactPage = ({ lang }) => {
                       style={formInput}
                     />
                   </div>
-                  <input
-                    type="tel"
-                    name="phone"
-                    autoComplete="tel"
-                    aria-label={lang === 'es' ? 'Número de teléfono' : 'Phone number'}
-                    required
-                    value={form.phone}
-                    onChange={e => setForm({ ...form, phone: e.target.value })}
-                    placeholder={lang === 'es' ? 'Número de teléfono / WhatsApp' : 'Phone number / WhatsApp'}
-                    style={{ ...formInput, marginTop: 10, width: '100%' }}
-                  />
+                  <div ref={phoneWrapRef} style={{ position: 'relative', marginTop: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'stretch', gap: 8 }}>
+                      <button
+                        ref={countryBtnRef}
+                        type="button"
+                        className={`contact-country-btn${countryOpen ? ' is-open' : ''}`}
+                        onClick={() => setCountryOpen(prev => !prev)}
+                        aria-haspopup="listbox"
+                        aria-expanded={countryOpen}
+                        aria-label={lang === 'es' ? `Código de país ${selectedCountry.nameEs} ${selectedCountry.dial}` : `Country code ${selectedCountry.nameEn} ${selectedCountry.dial}`}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '10px 10px 10px 12px',
+                          borderRadius: 8,
+                          border: countryOpen ? '1px solid #1FA84A' : '1px solid rgba(10,10,10,0.14)',
+                          background: '#fff',
+                          color: '#0a0a0a',
+                          fontSize: 13,
+                          fontWeight: 600,
+                          fontFamily: 'Inter, sans-serif',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0,
+                          transition: 'border-color 0.15s ease, background-color 0.15s ease',
+                        }}
+                      >
+                        <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1 }}>{selectedCountry.flag}</span>
+                        <span>{selectedCountry.dial}</span>
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            color: 'rgba(10,10,10,0.55)',
+                            transform: countryOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                            transition: 'transform 0.15s ease',
+                          }}
+                        >
+                          <window.Icon name="chevronDown" size={14} stroke={2.2} />
+                        </span>
+                      </button>
+                      <input
+                        ref={phoneInputRef}
+                        type="tel"
+                        name="phone"
+                        autoComplete="tel-national"
+                        aria-label={lang === 'es' ? 'Número de teléfono' : 'Phone number'}
+                        required
+                        value={form.phone}
+                        onChange={e => setForm({ ...form, phone: e.target.value })}
+                        placeholder={lang === 'es' ? 'Número de teléfono / WhatsApp' : 'Phone number / WhatsApp'}
+                        style={{ ...formInput, flex: 1, minWidth: 0, width: 'auto' }}
+                      />
+                    </div>
+                    {countryOpen && (
+                      <div
+                        className="contact-country-popover"
+                        style={{
+                          position: 'absolute',
+                          top: 'calc(100% + 6px)',
+                          left: 0,
+                          width: '100%',
+                          maxWidth: 360,
+                          zIndex: 60,
+                          background: '#fff',
+                          borderRadius: 12,
+                          border: '1px solid rgba(10,10,10,0.12)',
+                          boxShadow: '0 16px 36px rgba(10,31,18,0.14), 0 2px 8px rgba(0,0,0,0.05)',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <div style={{ padding: 10, borderBottom: '1px solid rgba(10,10,10,0.07)', background: '#fbfcfa' }}>
+                          <div style={{ position: 'relative' }}>
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                position: 'absolute',
+                                left: 10,
+                                top: '50%',
+                                transform: 'translateY(-50%)',
+                                color: 'rgba(10,10,10,0.42)',
+                                pointerEvents: 'none',
+                                display: 'inline-flex',
+                              }}
+                            >
+                              <window.Icon name="search" size={14} stroke={2} />
+                            </span>
+                            <input
+                              ref={countrySearchRef}
+                              type="search"
+                              value={countryQuery}
+                              onChange={e => setCountryQuery(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  if (filteredCountries.length > 0) {
+                                    handleSelectCountry(filteredCountries[0]);
+                                  }
+                                }
+                              }}
+                              aria-label={lang === 'es' ? 'Buscar país o código LADA' : 'Search country or dial code'}
+                              placeholder={lang === 'es' ? 'Buscar país, código o LADA (MX, US, CA...)' : 'Search country, code or dial code (MX, US, CA...)'}
+                              style={{
+                                ...formInput,
+                                padding: '8px 10px 8px 32px',
+                                fontSize: 12.5,
+                                border: '1px solid rgba(10,10,10,0.12)',
+                              }}
+                            />
+                          </div>
+                        </div>
+                        <div
+                          role="listbox"
+                          aria-label={lang === 'es' ? 'Lista de países' : 'Countries list'}
+                          style={{ maxHeight: 230, overflowY: 'auto', padding: 6 }}
+                        >
+                          {filteredCountries.length === 0 ? (
+                            <div style={{ padding: '16px 12px', textAlign: 'center', fontSize: 12.5, color: 'rgba(10,10,10,0.5)' }}>
+                              {lang === 'es' ? 'No se encontraron países' : 'No countries found'}
+                            </div>
+                          ) : (
+                            filteredCountries.map((c) => {
+                              const isSelected = c.iso === selectedCountry.iso;
+                              return (
+                                <button
+                                  key={c.iso}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  className={`contact-country-item${isSelected ? ' is-selected' : ''}`}
+                                  onClick={() => handleSelectCountry(c)}
+                                  style={{
+                                    width: '100%',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 10,
+                                    padding: '8px 10px',
+                                    borderRadius: 8,
+                                    border: 'none',
+                                    background: isSelected ? '#f0f7f2' : 'transparent',
+                                    color: isSelected ? '#0F6B2E' : '#0a0a0a',
+                                    fontWeight: isSelected ? 700 : 500,
+                                    fontSize: 13,
+                                    fontFamily: 'Inter, sans-serif',
+                                    textAlign: 'left',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1, flexShrink: 0 }}>{c.flag}</span>
+                                  <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {lang === 'es' ? c.nameEs : c.nameEn}
+                                  </span>
+                                  <span style={{ fontSize: 12, color: isSelected ? '#0F6B2E' : 'rgba(10,10,10,0.55)', fontWeight: 600, flexShrink: 0 }}>
+                                    {c.dial}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                   <input
                     type="email"
                     name="email"
@@ -254,27 +551,54 @@ const ContactPage = ({ lang }) => {
                     placeholder="you@email.com"
                     style={{ ...formInput, marginTop: 10, width: '100%' }}
                   />
-                  <select
-                    name="inquiry_type"
-                    aria-label={lang === 'es' ? 'Motivo de contacto' : 'Inquiry type'}
-                    required
-                    value={form.inquiry_type}
-                    onChange={e => setForm({ ...form, inquiry_type: e.target.value })}
-                    style={{ ...formInput, marginTop: 10, width: '100%' }}
-                  >
-                    <option value="traslado">{lang === 'es' ? 'Traslado aeropuerto' : 'Airport transfer'}</option>
-                    <option value="tour">{lang === 'es' ? 'Tour / experiencia' : 'Tour / experience'}</option>
-                    <option value="evento">{lang === 'es' ? 'Grupo o evento' : 'Group or event'}</option>
-                    <option value="otro">{lang === 'es' ? 'Otro' : 'Other'}</option>
-                  </select>
+                  <div style={{ position: 'relative', marginTop: 10 }}>
+                    <select
+                      name="inquiry_type"
+                      aria-label={lang === 'es' ? 'Motivo de contacto' : 'Inquiry type'}
+                      required
+                      className="contact-select"
+                      value={form.inquiry_type}
+                      onChange={e => setForm({ ...form, inquiry_type: e.target.value })}
+                      style={{
+                        ...formInput,
+                        width: '100%',
+                        padding: '10px 38px 10px 12px',
+                        border: '1px solid rgba(10,10,10,0.14)',
+                        cursor: 'pointer',
+                        appearance: 'none',
+                        WebkitAppearance: 'none',
+                        MozAppearance: 'none',
+                      }}
+                    >
+                      <option value="traslado">{lang === 'es' ? 'Traslado aeropuerto' : 'Airport transfer'}</option>
+                      <option value="tour">{lang === 'es' ? 'Tour / experiencia' : 'Tour / experience'}</option>
+                      <option value="evento">{lang === 'es' ? 'Grupo o evento' : 'Group or event'}</option>
+                      <option value="otro">{lang === 'es' ? 'Otro' : 'Other'}</option>
+                    </select>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        right: 12,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        pointerEvents: 'none',
+                        color: 'rgba(10,10,10,0.55)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <window.Icon name="chevronDown" size={16} stroke={2.2} />
+                    </span>
+                  </div>
                   <textarea
                     name="message"
-                    aria-label={lang === 'es' ? 'Mensaje' : 'Message'}
-                    required
+                    aria-label={lang === 'es' ? 'Mensaje (opcional)' : 'Message (optional)'}
                     rows={5}
                     value={form.message}
                     onChange={e => setForm({ ...form, message: e.target.value })}
-                    placeholder={lang === 'es' ? 'Cuéntanos sobre tu viaje...' : 'Tell us about your trip...'}
+                    placeholder={lang === 'es' ? 'Cuéntanos sobre tu viaje... (opcional)' : 'Tell us about your trip... (optional)'}
                     style={{ ...formInput, marginTop: 10, width: '100%', resize: 'vertical', fontFamily: 'Inter, sans-serif' }}
                   />
                   {errorMsg && (
