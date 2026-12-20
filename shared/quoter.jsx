@@ -85,20 +85,24 @@ function toUSD(mxn) {
   return Math.ceil(mxn / rate);
 }
 
-// Zonas pertenecientes a la base operativa de Tulum (origen local)
-const TULUM_BASE_ZONES = new Set([
-  'Colonia La Veleta', 'Centro Tulum', 'Centro 2 Tulum', 'Colonia Ejido',
-  'Colonia Tumbenka', 'Riviera Tulum', 'Fraccionamiento Palmas', 'Colonia Yaax Tulum',
-  'Colonia Cristal', 'Aldea Tulum', 'Colonia 2 de Mayo', 'Cenote Vesica',
-  'Cenote Corazon', 'Holistica', 'Aeropuerto de Tulum', 'Muyil', 'Pino Suarez',
-  'Región 15 Zona 1', 'Region 15 Zona 2', 'Región 15 Zona 3', 'Región 15 Zona 4',
-  'Aldea Zama', 'Zona Invasión', 'Estación Tren Maya', 'Villas Tulum', 'Kaybe',
-  'Museo Maya', 'Chedraui', 'Moon Tulum', 'Parque Jaguar Zona 1', 'Parque Jaguar Zona 2',
-  'Zona Hotelera 1', 'Zona Hotelera 2', 'Zona Hotelera 3', 'Zona Hotelera 4', 'Zona Hotelera 5',
-  'Sian Kaan 1', 'Sian Kaan 2', 'Sian Kaan 3', 'Sian Kaan 4',
-  'Selva Norte', 'Aldea Jabin', 'Carretera Federal 1', 'Carretera Federal 2', 'Carretera Federal 3',
-]);
-const MIN_OUTSIDE_TULUM_MXN = 1400;
+function formatMXNPrice(amount) {
+  if (window.OnRoutePublishedRates && typeof window.OnRoutePublishedRates.formatMXN === 'function') {
+    return window.OnRoutePublishedRates.formatMXN(amount);
+  }
+  const rounded = Math.round(Number(amount) * 100) / 100;
+  const isInt = Math.abs(rounded - Math.round(rounded)) < 1e-9;
+  return '$' + rounded.toLocaleString('es-MX', {
+    minimumFractionDigits: isInt ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function roundTripMXN(oneWayAmount) {
+  if (window.OnRoutePublishedRates && typeof window.OnRoutePublishedRates.roundTripAmount === 'function') {
+    return window.OnRoutePublishedRates.roundTripAmount(oneWayAmount);
+  }
+  return (Math.round(Number(oneWayAmount) * 100) * 2) / 100;
+}
 
 // ── Componente SmartQuoter ────────────────────────────────
 const SmartQuoter = ({ lang }) => {
@@ -133,6 +137,14 @@ const SmartQuoter = ({ lang }) => {
   const toRef   = React.useRef(null);
   const fromAc  = React.useRef(null);
   const toAc    = React.useRef(null);
+  const quoteSeqRef = React.useRef(0);
+
+  // Precarga la revisión publicada verificada en paralelo con GeoJSON y Google Maps
+  React.useEffect(() => {
+    if (window.OnRoutePublishedRates && typeof window.OnRoutePublishedRates.load === 'function') {
+      window.OnRoutePublishedRates.load();
+    }
+  }, []);
 
   // Carga el GeoJSON
   React.useEffect(() => {
@@ -210,7 +222,16 @@ const SmartQuoter = ({ lang }) => {
 
   const openWA = (msg) => window.open(`https://wa.me/${WA}?text=${encodeURIComponent(msg)}`, '_blank');
 
-  const handleQuote = () => {
+  const openAssistedQuote = () => {
+    const trip = roundTrip ? (lang === 'es' ? 'ida y vuelta' : 'round trip') : (lang === 'es' ? 'solo ida' : 'one way');
+    openWA(
+      lang === 'es'
+        ? `Hola OnRoute! Solicito cotización asistida para un traslado:\nDesde: ${fromVal}\nHasta: ${toVal}\nFecha: ${date || '(por definir)'}\nPasajeros: ${pax}\nViaje: ${trip}`
+        : `Hi OnRoute! I need an assisted transfer quote:\nFrom: ${fromVal}\nTo: ${toVal}\nDate: ${date || '(TBD)'}\nPassengers: ${pax}\nTrip: ${trip}`
+    );
+  };
+
+  const handleQuote = async () => {
     if (pax > 4) {
       openWA(`Hola OnRoute! Necesito cotizar un traslado para ${pax} personas${fromVal ? ' desde ' + fromVal : ''}${toVal ? ' hasta ' + toVal : ''}${date ? ' el ' + date : ''}.`);
       return;
@@ -219,37 +240,73 @@ const SmartQuoter = ({ lang }) => {
       setResult({ error: lang === 'es' ? 'Selecciona ambos puntos usando las sugerencias del buscador.' : 'Please select both locations from the suggestions.' });
       return;
     }
-    setLoading(true); setResult(null);
-    setTimeout(() => {
-      const fz = fromZone, tz = toZone;
-      if (!fz || !tz) {
-        openWA(`Hola OnRoute! Necesito cotizar un traslado desde ${fromVal} hasta ${toVal}${date ? ' el ' + date : ''}. Pasajeros: ${pax}.`);
-        setLoading(false); return;
-      }
-      const mx = window.PRICE_MATRIX || {};
-      const originOutsideTulum = !TULUM_BASE_ZONES.has(fz);
-      let price = mx[fz]?.[tz] ?? (originOutsideTulum ? null : (mx[tz]?.[fz] ?? null));
-      if (originOutsideTulum && (price === null || price < MIN_OUTSIDE_TULUM_MXN)) {
+    setLoading(true);
+    setResult(null);
+
+    const fz = fromZone, tz = toZone;
+    if (!fz || !tz) {
+      openWA(`Hola OnRoute! Necesito cotizar un traslado desde ${fromVal} hasta ${toVal}${date ? ' el ' + date : ''}. Pasajeros: ${pax}.`);
+      setLoading(false);
+      return;
+    }
+
+    const seq = ++quoteSeqRef.current;
+    const ratesApi = window.OnRoutePublishedRates;
+    const ratesState = ratesApi ? await ratesApi.load(true) : { verified: false };
+    if (seq !== quoteSeqRef.current) return;
+
+    // Regla crítica: si no se puede verificar una revisión vigente en BD, derivar a cotización asistida
+    // y nunca mostrar un precio antiguo en caché/estático.
+    if (!ratesState || !ratesState.verified) {
+      setResult({
+        assisted: true,
+        reason: 'unverified',
+        message: lang === 'es'
+          ? 'No pudimos verificar las tarifas vigentes en este momento. Para garantizarte el precio actualizado, cotiza directamente con un asesor por WhatsApp.'
+          : 'We could not verify live published rates right now. To guarantee an up-to-date fare, please request an assisted quote via WhatsApp.',
+      });
+      setLoading(false);
+      return;
+    }
+
+    const quote = ratesApi.quoteRoute(fz, tz);
+    if (!quote.quotable) {
+      if (quote.reason === 'below_outside_minimum') {
+        const minFormatted = formatMXNPrice(quote.minimumOutsideMxn);
         setResult({
           error: lang === 'es'
-            ? 'Operamos con base en Tulum. Los traslados con origen fuera de la zona de Tulum aplican únicamente para rutas a partir de $1,400 MXN (solo ida).'
-            : 'We operate from our base in Tulum. Transfers starting outside the Tulum area are only available for routes starting at $1,400 MXN (one-way).'
+            ? `Operamos con base en Tulum. Los traslados con origen fuera de la zona de Tulum aplican únicamente para rutas a partir de ${minFormatted} MXN (solo ida).`
+            : `We operate from our base in Tulum. Transfers starting outside the Tulum area are only available for routes starting at ${minFormatted} MXN (one-way).`,
         });
-        setLoading(false); return;
+      } else {
+        setResult({
+          assisted: true,
+          reason: 'unavailable',
+          message: lang === 'es'
+            ? 'Esta ruta requiere cotización asistida. Escríbenos por WhatsApp para confirmarte disponibilidad y tarifa.'
+            : 'This route requires an assisted quote. Message us on WhatsApp to confirm availability and fare.',
+        });
       }
-      if (price === null) {
-        openWA(`Hola OnRoute! Quiero cotizar un traslado de ${fromVal} a ${toVal}${date ? ' el ' + date : ''}. Pasajeros: ${pax}.`);
-        setLoading(false); return;
-      }
-      const total = roundTrip ? price * 2 : price;
-      setResult({ priceMXN: total, priceUSD: toUSD(total), fromZone: fz, toZone: tz, roundTrip, pax });
       setLoading(false);
-    }, 400);
+      return;
+    }
+
+    const total = roundTrip ? roundTripMXN(quote.priceMXN) : quote.priceMXN;
+    setResult({
+      priceMXN: total,
+      priceUSD: toUSD(total),
+      fromZone: fz,
+      toZone: tz,
+      roundTrip,
+      pax,
+      ratesVersion: quote.version,
+    });
+    setLoading(false);
   };
 
   const handleBook = () => {
-    if (!result) return;
-    const cur = lang === 'es' ? `$${result.priceMXN.toLocaleString('es-MX')} MXN` : `$${result.priceUSD} USD`;
+    if (!result || result.assisted || result.error) return;
+    const cur = lang === 'es' ? `${formatMXNPrice(result.priceMXN)} MXN` : `$${result.priceUSD} USD`;
     const trip = result.roundTrip ? (lang === 'es' ? 'ida y vuelta' : 'round trip') : (lang === 'es' ? 'solo ida' : 'one way');
     openWA(`Hola OnRoute! Quiero reservar un traslado:\nDesde: ${fromVal}\nHasta: ${toVal}\nFecha: ${date || '(por definir)'}\nPasajeros: ${pax}\nViaje: ${trip}\nCotización: ${cur}`);
   };
@@ -461,8 +518,28 @@ const SmartQuoter = ({ lang }) => {
           </div>
         )}
 
+        {/* Cotización asistida (sin mostrar tarifas antiguas cuando no hay revisión verificada) */}
+        {result?.assisted && (
+          <div data-assisted-quote="true" style={{ background: '#f0f7f2', border: '1px solid rgba(31,168,74,0.28)', borderRadius: 14, padding: 16, marginBottom: 16 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: dark, marginBottom: 6 }}>
+              {lang === 'es' ? 'Cotización asistida' : 'Assisted quote'}
+            </div>
+            <div style={{ fontSize: 12.5, color: 'rgba(10,10,10,0.72)', lineHeight: 1.5, marginBottom: 12 }}>
+              {result.message}
+            </div>
+            <button onClick={openAssistedQuote} style={{
+              width: '100%', background: '#25D366', color: '#fff', border: 'none', borderRadius: 10,
+              padding: '12px 0', fontWeight: 700, fontSize: 13.5, cursor: 'pointer',
+              fontFamily: 'Inter, sans-serif', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+            }}>
+              <window.Icon name="whatsapp" size={15} stroke={2} />
+              {lang === 'es' ? 'Cotizar con un asesor por WhatsApp' : 'Request assisted quote on WhatsApp'}
+            </button>
+          </div>
+        )}
+
         {/* Resultado */}
-        {result && !result.error && (
+        {result && !result.error && !result.assisted && (
           <div style={{
             background: `linear-gradient(135deg, ${dark} 0%, #1a4028 100%)`,
             borderRadius: 14, padding: 20, marginBottom: 16, color: '#fff',
@@ -484,13 +561,13 @@ const SmartQuoter = ({ lang }) => {
               </div>
               <div style={{ fontSize: 30, fontWeight: 800, fontFamily: 'Archivo, sans-serif', letterSpacing: -1, lineHeight: 1 }}>
                 {lang === 'es'
-                  ? `$${result.priceMXN.toLocaleString('es-MX')} MXN`
+                  ? `${formatMXNPrice(result.priceMXN)} MXN`
                   : `$${result.priceUSD} USD`}
               </div>
               <div style={{ fontSize: 11, opacity: 0.55, marginTop: 4 }}>
                 {lang === 'es'
                   ? `≈ $${result.priceUSD} USD`
-                  : `≈ $${result.priceMXN.toLocaleString('es-MX')} MXN`}
+                  : `≈ ${formatMXNPrice(result.priceMXN)} MXN`}
                 {' · '}{t.perVehicle}
               </div>
             </div>

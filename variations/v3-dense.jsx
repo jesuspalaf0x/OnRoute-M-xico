@@ -35,23 +35,60 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
     return window.OnRouteFX.subscribe(setFxState);
   }, []);
 
-  const popularRoutes = [
-    { from: 'TQO', to: 'Tulum Centro',               dur: '50 – 55 min',     minMxn: 900 },
-    { from: 'TQO', to: 'Colonia La Veleta / Palmas', dur: '45 – 50 min',     minMxn: 860,  maxMxn: 865 },
-    { from: 'TQO', to: 'Zona Hotelera de Tulum',     dur: '1h 10m – 1h 25m', minMxn: 1100, maxMxn: 1330 },
-    { from: 'TQO', to: 'Laguna de Bacalar',          dur: '2h 40m',          minMxn: 3500 },
-    { from: 'TQO', to: 'Valladolid, Yucatán',        dur: '1h 55m',          minMxn: 2510 },
-    { from: 'TQO', to: 'Mérida, Yucatán',            dur: '3h 40m',          minMxn: 3500 },
-    { from: 'CUN', to: 'Tulum Centro',               dur: '1h 45m',          minMxn: 2250 },
-    { from: 'CUN', to: 'Zona Hotelera de Tulum',     dur: '1h 55m – 2h 15m', minMxn: 2575, maxMxn: 2865 },
+  const [ratesState, setRatesState] = React.useState(() =>
+    window.OnRoutePublishedRates
+      ? window.OnRoutePublishedRates.getState()
+      : { status: 'unverified', verified: false }
+  );
+
+  React.useEffect(() => {
+    if (!window.OnRoutePublishedRates) return;
+    const unsub = window.OnRoutePublishedRates.subscribe(setRatesState);
+    window.OnRoutePublishedRates.load();
+    return unsub;
+  }, []);
+
+  // Las tarjetas con `exactRoute` representan una ruta 1:1 del tabulador y leen el precio publicado vigente.
+  // Las tarjetas con `exactRoute: null` son rangos multizona pendientes de confirmar equivalencia.
+  const basePopularRoutes = [
+    { from: 'TQO', to: 'Tulum Centro',               dur: '50 – 55 min',     exactRoute: { origin: 'Aeropuerto de Tulum', destination: 'Centro Tulum' } },
+    { from: 'TQO', to: 'Colonia La Veleta / Palmas', dur: '45 – 50 min',     exactRoute: null, minMxn: 860,  maxMxn: 865 },
+    { from: 'TQO', to: 'Zona Hotelera de Tulum',     dur: '1h 10m – 1h 25m', exactRoute: null, minMxn: 1100, maxMxn: 1330 },
+    { from: 'TQO', to: 'Laguna de Bacalar',          dur: '2h 40m',          exactRoute: { origin: 'Aeropuerto de Tulum', destination: 'Bacalar' } },
+    { from: 'TQO', to: 'Valladolid, Yucatán',        dur: '1h 55m',          exactRoute: { origin: 'Aeropuerto de Tulum', destination: 'Valladolid' } },
+    { from: 'TQO', to: 'Mérida, Yucatán',            dur: '3h 40m',          exactRoute: { origin: 'Aeropuerto de Tulum', destination: 'Mérida' } },
+    { from: 'CUN', to: 'Tulum Centro',               dur: '1h 45m',          exactRoute: { origin: 'Aeropuerto Cancún', destination: 'Centro Tulum' } },
+    { from: 'CUN', to: 'Zona Hotelera de Tulum',     dur: '1h 55m – 2h 15m', exactRoute: null, minMxn: 2575, maxMxn: 2865 },
   ];
 
-  const formatRouteMXN = (r) =>
-    window.OnRouteFX
+  const popularRoutes = basePopularRoutes.map((r) => {
+    if (!r.exactRoute) {
+      return Object.assign({}, r, { liveStatus: 'static_range' });
+    }
+    if (ratesState.status === 'idle' || ratesState.status === 'loading') {
+      return Object.assign({}, r, { liveStatus: 'loading', minMxn: null, maxMxn: null });
+    }
+    if (!ratesState.verified || !window.OnRoutePublishedRates) {
+      return Object.assign({}, r, { liveStatus: 'assisted', minMxn: null, maxMxn: null });
+    }
+    const q = window.OnRoutePublishedRates.quoteRoute(r.exactRoute.origin, r.exactRoute.destination);
+    if (!q.quotable) {
+      return Object.assign({}, r, { liveStatus: 'assisted', minMxn: null, maxMxn: null });
+    }
+    return Object.assign({}, r, { liveStatus: 'live', minMxn: q.priceMXN, maxMxn: null });
+  });
+
+  const formatRouteMXN = (r) => {
+    if (r.liveStatus === 'loading') return lang === 'es' ? 'Verificando…' : 'Checking…';
+    if (r.liveStatus === 'assisted' || r.minMxn === null) return lang === 'es' ? 'Cotización asistida' : 'Assisted quote';
+    return window.OnRouteFX
       ? window.OnRouteFX.formatMXN(r.minMxn, r.maxMxn)
       : (r.maxMxn ? `$${r.minMxn.toLocaleString('en-US')} – $${r.maxMxn.toLocaleString('en-US')}` : `$${r.minMxn.toLocaleString('en-US')}`);
+  };
 
   const formatRouteUSD = (r) => {
+    if (r.liveStatus === 'loading') return lang === 'es' ? 'Tarifa vigente' : 'Live fare';
+    if (r.liveStatus === 'assisted' || r.minMxn === null) return lang === 'es' ? 'Confirmar por WhatsApp' : 'Confirm on WhatsApp';
     if (window.OnRouteFX) return window.OnRouteFX.formatUSD(r.minMxn, r.maxMxn);
     const rate = fxState.rate || 17.5;
     const u1 = Math.ceil(r.minMxn / rate);
@@ -60,9 +97,12 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
   };
 
   const buildRouteWhatsAppUrl = (r) => {
-    const priceLine = window.OnRouteFX
-      ? window.OnRouteFX.formatWhatsAppPrice(r.minMxn, r.maxMxn, lang)
-      : `${formatRouteMXN(r)} (${formatRouteUSD(r)})`;
+    const hasPrice = typeof r.minMxn === 'number' && isFinite(r.minMxn);
+    const priceLine = hasPrice
+      ? (window.OnRouteFX
+          ? window.OnRouteFX.formatWhatsAppPrice(r.minMxn, r.maxMxn, lang)
+          : `${formatRouteMXN(r)} (${formatRouteUSD(r)})`)
+      : (lang === 'es' ? 'Cotización asistida' : 'Assisted quote');
     const msg = lang === 'es'
       ? `Hola, me interesa reservar este viaje\n${r.from} -> ${r.to}\n${priceLine}\nNúmero de personas:\nFecha:\nHora:`
       : `Hi, I'm interested in booking this trip\n${r.from} -> ${r.to}\n${priceLine}\nNumber of passengers:\nDate:\nTime:`;
@@ -422,9 +462,9 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
                           {t.booker.price}
                         </span>
                         <div style={{ textAlign: 'right' }}>
-                          <div style={{ fontSize: 22, fontWeight: 800, fontFamily: 'Archivo, sans-serif', letterSpacing: -0.5, color: '#0a1f12', lineHeight: 1.1 }}>
-                            {formatRouteMXN(r)}{' '}
-                            <span style={{ fontSize: 12, fontWeight: 800, color: accentDark }}>MXN</span>
+                          <div style={{ fontSize: r.minMxn === null ? 16 : 22, fontWeight: 800, fontFamily: 'Archivo, sans-serif', letterSpacing: -0.5, color: '#0a1f12', lineHeight: 1.1 }}>
+                            {formatRouteMXN(r)}
+                            {r.minMxn !== null && <>{' '}<span style={{ fontSize: 12, fontWeight: 800, color: accentDark }}>MXN</span></>}
                           </div>
                           <div style={{ fontSize: 13, fontWeight: 600, color: 'rgba(10,10,10,0.62)', marginTop: 3 }}>
                             {formatRouteUSD(r)}
