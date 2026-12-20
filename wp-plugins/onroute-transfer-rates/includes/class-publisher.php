@@ -1,0 +1,168 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Gestiona la publicación en caché sincronizada con la revisión activa en BD.
+ * La base de datos SIEMPRE decide qué revisión está activa; cualquier archivo de caché
+ * se verifica contra revision_id, version y checksum_sha256 antes de servirse.
+ */
+class OnRoute_TR_Publisher {
+
+	/**
+	 * Devuelve la ruta del directorio de caché fuera de /shared para que los deploys
+	 * de cPanel/Git nunca sobrescriban las tarifas publicadas.
+	 */
+	public static function get_cache_dir(): string {
+		if ( defined( 'ONROUTE_TR_CACHE_DIR' ) && ONROUTE_TR_CACHE_DIR ) {
+			return rtrim( ONROUTE_TR_CACHE_DIR, '/' );
+		}
+		if ( function_exists( 'wp_upload_dir' ) ) {
+			$uploads = wp_upload_dir();
+			if ( ! empty( $uploads['basedir'] ) ) {
+				return rtrim( $uploads['basedir'], '/' ) . '/onroute-rates';
+			}
+		}
+		return rtrim( WP_CONTENT_DIR, '/' ) . '/uploads/onroute-rates';
+	}
+
+	public static function get_cache_file_path(): string {
+		return self::get_cache_dir() . '/published-matrix.json';
+	}
+
+	/**
+	 * Construye el payload público canónico a partir de una fila de onroute_tr_revisions.
+	 */
+	public static function build_public_payload( array $revision_row ): array {
+		$effective = json_decode( (string) $revision_row['effective_matrix_json'], true );
+		if ( ! is_array( $effective ) ) {
+			$effective = [];
+		}
+
+		return [
+			'status'                    => 'active',
+			'revision_id'               => (int) $revision_row['id'],
+			'version'                   => (int) $revision_row['version_number'],
+			'published_at'              => (string) $revision_row['published_at'],
+			'checksum'                  => (string) $revision_row['checksum_sha256'],
+			'minimum_outside_tulum_mxn' => OnRoute_TR_Pricing_Engine::cents_to_number( (int) $revision_row['min_outside_tulum_cents'] ),
+			'tulum_base_zones'          => array_values( $effective['tulum_base_zones'] ?? [] ),
+			'quotable_count'            => (int) $revision_row['quotable_count'],
+			'blocked_count'             => (int) $revision_row['blocked_count'],
+			'matrix'                    => $effective['matrix_public'] ?? [],
+		];
+	}
+
+	/**
+	 * Escribe atómicamente (tmp + rename) el archivo de caché para la revisión activa.
+	 */
+	public static function write_cache_for_revision( array $revision_row ): bool {
+		$dir = self::get_cache_dir();
+		if ( ! is_dir( $dir ) ) {
+			if ( function_exists( 'wp_mkdir_p' ) ) {
+				wp_mkdir_p( $dir );
+			} else {
+				@mkdir( $dir, 0755, true );
+			}
+		}
+		if ( ! is_dir( $dir ) || ! is_writable( $dir ) ) {
+			return false;
+		}
+
+		$payload = self::build_public_payload( $revision_row );
+		$json    = wp_json_encode( $payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+		if ( ! is_string( $json ) ) {
+			return false;
+		}
+
+		$target = self::get_cache_file_path();
+		$tmp    = $dir . '/published-matrix.' . getmypid() . '.' . bin2hex( random_bytes( 4 ) ) . '.tmp';
+		if ( @file_put_contents( $tmp, $json, LOCK_EX ) === false ) {
+			@unlink( $tmp );
+			return false;
+		}
+		if ( ! @rename( $tmp, $target ) ) {
+			@unlink( $tmp );
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Lee y verifica el archivo de caché contra la revisión activa decidida por la BD.
+	 * Si el archivo no existe o corresponde a otra revisión/checksum, lo regenera automáticamente.
+	 */
+	public static function get_verified_public_payload( $wpdb = null ) {
+		if ( ! $wpdb ) {
+			global $wpdb;
+		}
+		$t = OnRoute_TR_Schema::tables( $wpdb );
+
+		$active_meta = $wpdb->get_row(
+			"SELECT r.id, r.version_number, r.checksum_sha256, r.published_at, r.min_outside_tulum_cents, r.quotable_count, r.blocked_count
+			 FROM {$t['state']} s
+			 INNER JOIN {$t['revisions']} r ON r.id = s.active_revision_id
+			 WHERE s.id = 1
+			 LIMIT 1",
+			ARRAY_A
+		);
+
+		if ( ! $active_meta ) {
+			return new WP_Error(
+				'no_active_revision',
+				'No existe una revisión publicada activa en la base de datos.',
+				[ 'status' => 503 ]
+			);
+		}
+
+		$cache_file = self::get_cache_file_path();
+		if ( is_readable( $cache_file ) ) {
+			$raw    = @file_get_contents( $cache_file );
+			$parsed = is_string( $raw ) ? json_decode( $raw, true ) : null;
+			if (
+				is_array( $parsed ) &&
+				( $parsed['status'] ?? '' ) === 'active' &&
+				(int) ( $parsed['revision_id'] ?? 0 ) === (int) $active_meta['id'] &&
+				(int) ( $parsed['version'] ?? 0 ) === (int) $active_meta['version_number'] &&
+				(string) ( $parsed['checksum'] ?? '' ) === (string) $active_meta['checksum_sha256'] &&
+				is_array( $parsed['matrix'] ?? null )
+			) {
+				return [
+					'payload'     => $parsed,
+					'cache_state' => 'hit_verified',
+				];
+			}
+		}
+
+		// Cache inexistente o desfasada: leer revisión completa de BD y resincronizar caché atómicamente.
+		$full_rev = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM {$t['revisions']} WHERE id = %d LIMIT 1",
+				(int) $active_meta['id']
+			),
+			ARRAY_A
+		);
+
+		if ( ! $full_rev ) {
+			return new WP_Error(
+				'active_revision_missing',
+				'La revisión activa referenciada no se encontró.',
+				[ 'status' => 503 ]
+			);
+		}
+
+		self::write_cache_for_revision( $full_rev );
+
+		return [
+			'payload'     => self::build_public_payload( $full_rev ),
+			'cache_state' => 'regenerated_from_db',
+		];
+	}
+
+	public static function build_etag( array $payload ): string {
+		$ver  = (int) ( $payload['version'] ?? 0 );
+		$hash = substr( (string) ( $payload['checksum'] ?? '' ), 0, 12 );
+		return '"onroute-tr-v' . $ver . '-' . $hash . '"';
+	}
+}

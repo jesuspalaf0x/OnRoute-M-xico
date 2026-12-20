@@ -9,6 +9,11 @@ deployment:
     - /bin/cp favicon.ico $DEPLOYPATH
     - /bin/cp holybakery_api_confirm.php $DEPLOYPATH/wp-content/plugins/holybakery_api_confirm.php
     - /bin/cp onroute-tours-cpt.php $DEPLOYPATH/wp-content/plugins/onroute-tours-cpt.php
+    - /bin/rm -rf $DEPLOYPATH/wp-content/plugins/onroute-transfer-rates
+    - /bin/mkdir -p $DEPLOYPATH/wp-content/plugins/onroute-transfer-rates
+    - /bin/cp wp-plugins/onroute-transfer-rates/onroute-transfer-rates.php $DEPLOYPATH/wp-content/plugins/onroute-transfer-rates/
+    - /bin/cp -R wp-plugins/onroute-transfer-rates/includes $DEPLOYPATH/wp-content/plugins/onroute-transfer-rates/
+    - /bin/cp -R wp-plugins/onroute-transfer-rates/admin $DEPLOYPATH/wp-content/plugins/onroute-transfer-rates/
     - /bin/cp -R assets $DEPLOYPATH
     - /bin/cp -R shared $DEPLOYPATH
     - /bin/cp -R variations $DEPLOYPATH

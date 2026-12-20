@@ -1,0 +1,121 @@
+<?php
+/**
+ * Plugin Name: OnRoute México - Tabulador de Traslados
+ * Description: Tabulador administrativo de tarifas de traslados con mapa interactivo de polígonos, grupos exclusivos de descuentos/incrementos, borrador, publicación, historial y reversión.
+ * Version: 1.0.0
+ * Author: OnRoute México
+ * Requires PHP: 8.0
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+define( 'ONROUTE_TR_VERSION', '1.0.0' );
+define( 'ONROUTE_TR_PLUGIN_FILE', __FILE__ );
+define( 'ONROUTE_TR_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
+define( 'ONROUTE_TR_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
+
+define( 'ONROUTE_TR_CAP_VIEW', 'onroute_rates_view' );
+define( 'ONROUTE_TR_CAP_EDIT', 'onroute_rates_edit' );
+define( 'ONROUTE_TR_CAP_PUBLISH', 'onroute_rates_publish' );
+
+require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-schema.php';
+require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-pricing-engine.php';
+require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-publisher.php';
+require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-repository.php';
+require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-importer.php';
+require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-rest-controller.php';
+
+/**
+ * Activación: crea/actualiza tablas InnoDB y registra capacidades separadas solo en administrator.
+ */
+register_activation_hook( __FILE__, function () {
+	OnRoute_TR_Schema::install();
+} );
+
+/**
+ * Verifica migraciones pendientes de esquema/capacidades en ejecuciones normales.
+ */
+add_action( 'plugins_loaded', function () {
+	OnRoute_TR_Schema::maybe_upgrade();
+} );
+
+/**
+ * Registra endpoints REST bajo onroute-rates/v1.
+ */
+add_action( 'rest_api_init', function () {
+	$controller = new OnRoute_TR_REST_Controller();
+	$controller->register_routes();
+} );
+
+/**
+ * Registra pantalla de administración en wp-admin.
+ */
+add_action( 'admin_menu', function () {
+	$hook = add_menu_page(
+		'Tabulador de Traslados · OnRoute México',
+		'Tabulador Traslados',
+		ONROUTE_TR_CAP_VIEW,
+		'onroute-transfer-rates',
+		function () {
+			if ( ! current_user_can( ONROUTE_TR_CAP_VIEW ) ) {
+				wp_die( 'No tienes permisos para acceder al Tabulador de Traslados.' );
+			}
+			require ONROUTE_TR_PLUGIN_DIR . 'admin/page-tabulador.php';
+		},
+		'dashicons-location-alt',
+		26
+	);
+
+	add_action( 'admin_enqueue_scripts', function ( $current_hook ) use ( $hook ) {
+		if ( $current_hook !== $hook ) {
+			return;
+		}
+		wp_enqueue_style(
+			'onroute-tr-admin',
+			ONROUTE_TR_PLUGIN_URL . 'admin/assets/tabulador.css',
+			[],
+			ONROUTE_TR_VERSION
+		);
+		wp_enqueue_script(
+			'onroute-tr-admin',
+			ONROUTE_TR_PLUGIN_URL . 'admin/assets/tabulador.js',
+			[],
+			ONROUTE_TR_VERSION,
+			true
+		);
+		wp_localize_script( 'onroute-tr-admin', 'ONROUTE_TR_CONFIG', [
+			'restBase' => esc_url_raw( rest_url( 'onroute-rates/v1' ) ),
+			'nonce'    => wp_create_nonce( 'wp_rest' ),
+			'caps'     => [
+				'view'    => current_user_can( ONROUTE_TR_CAP_VIEW ),
+				'edit'    => current_user_can( ONROUTE_TR_CAP_EDIT ),
+				'publish' => current_user_can( ONROUTE_TR_CAP_PUBLISH ),
+				'import'  => current_user_can( 'manage_options' ),
+			],
+		] );
+	} );
+} );
+
+/**
+ * Comando WP-CLI opcional para importación inicial idempotente (sin borrado destructivo).
+ */
+if ( defined( 'WP_CLI' ) && WP_CLI ) {
+	WP_CLI::add_command( 'onroute-rates import', function ( $args, $assoc_args ) {
+		$geo    = $assoc_args['geojson'] ?? null;
+		$matrix = $assoc_args['matrix'] ?? null;
+		$result = OnRoute_TR_Importer::import( $geo, $matrix, get_current_user_id() );
+		if ( is_wp_error( $result ) ) {
+			WP_CLI::error( $result->get_error_message() );
+		}
+		WP_CLI::success( sprintf(
+			'Importación completada: %d zonas, %d tarifas base, revisión v%d (%d cotizables, %d bloqueadas).',
+			$result['zones_count'],
+			$result['rates_count'],
+			$result['version_number'],
+			$result['quotable_count'],
+			$result['blocked_count']
+		) );
+	} );
+}
