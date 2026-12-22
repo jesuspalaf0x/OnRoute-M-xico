@@ -13,6 +13,10 @@
   const rows = get('rows');
   const originField = get('origin');
   const search = get('search');
+  const mapContainer = get('map');
+  const gmapEl = get('gmap');
+  const mapNoticeEl = get('map-notice');
+  const mapLabelsBtn = get('map-labels');
   const svg = get('svg');
   const input = get('price');
   const memberSearch = get('group-search');
@@ -77,6 +81,92 @@
   let hasInitialSelection = false;
   let currentPreviewToken = null;
   let currentPreviewActiveRevId = null;
+
+  // Estado de Google Maps (capa satelital + polígonos interactivos) con fallback a SVG.
+  let gmapStatus = 'idle'; // 'idle' | 'loading' | 'ready' | 'fallback'
+  let gmap = null;
+  let gmapPolygons = [];
+  let gmapZoneBounds = [];
+  let gmapZoneCenters = [];
+  let gmapAllBounds = null;
+  let gmapMarkerA = null;
+  let gmapMarkerB = null;
+  let gmapRouteHalo = null;
+  let gmapRouteLine = null;
+  let gmapProjectionOverlay = null;
+  let gmapShowLabels = true;
+  let gmapLastCameraKey = '';
+  let gmapProgrammaticMove = false;
+  let gmapManualCamera = false;
+  let gmapFitTo = null;
+  let gmapLoadTimer = 0;
+  let gmapTilesLoaded = false;
+  let gmapBuiltCount = 0;
+
+  const GMAP_STYLE_DEFAULT = {
+    fillColor: '#d9f9e6',
+    fillOpacity: 0.14,
+    strokeColor: '#e8fff1',
+    strokeOpacity: 0.85,
+    strokeWeight: 1.35,
+    zIndex: 10,
+  };
+  const GMAP_STYLE_HOVER = {
+    fillColor: '#ffffff',
+    fillOpacity: 0.24,
+    strokeColor: '#ffffff',
+    strokeOpacity: 1,
+    strokeWeight: 2.2,
+    zIndex: 25,
+  };
+  const GMAP_STYLE_ORIGIN = {
+    fillColor: '#16a34a',
+    fillOpacity: 0.34,
+    strokeColor: '#4ade80',
+    strokeOpacity: 1,
+    strokeWeight: 2.8,
+    zIndex: 30,
+  };
+  const GMAP_STYLE_DEST = {
+    fillColor: '#f59e0b',
+    fillOpacity: 0.34,
+    strokeColor: '#fde047',
+    strokeOpacity: 1,
+    strokeWeight: 3.0,
+    zIndex: 40,
+  };
+  const GMAP_STYLE_DEST_PREVIEW = {
+    fillColor: '#f59e0b',
+    fillOpacity: 0.24,
+    strokeColor: '#fef08a',
+    strokeOpacity: 1,
+    strokeWeight: 2.4,
+    zIndex: 35,
+  };
+  const GMAP_STYLE_SAME = {
+    fillColor: '#16a34a',
+    fillOpacity: 0.34,
+    strokeColor: '#fde047',
+    strokeOpacity: 1,
+    strokeWeight: 3.0,
+    zIndex: 40,
+  };
+  const GMAP_STYLE_GROUP_MEMBER = {
+    fillColor: '#16a34a',
+    fillOpacity: 0.36,
+    strokeColor: '#4ade80',
+    strokeOpacity: 1,
+    strokeWeight: 2.8,
+    zIndex: 32,
+  };
+  const GMAP_STYLE_GROUP_OTHER = {
+    fillColor: '#d97706',
+    fillOpacity: 0.30,
+    strokeColor: '#fbbf24',
+    strokeOpacity: 0.95,
+    strokeWeight: 2.0,
+    zIndex: 22,
+  };
 
   const key = (a, b) => a * names.length + b;
 
@@ -280,6 +370,9 @@
 
     mapView = null;
     renderedPair = '';
+    if (gmapStatus === 'ready' && gmap && rings.length && gmapBuiltCount !== rings.length) {
+      rebuildGooglePolygons();
+    }
     renderGroupPicker();
     if (activeView === 'groups') {
       renderGroupZones();
@@ -289,6 +382,516 @@
       renderEditor();
     }
   }
+
+  // ── Capa satelital de Google Maps + polígonos interactivos ───
+  function updateMapCredit() {
+    const isGroups = activeView === 'groups';
+    if (gmapStatus === 'ready' && gmap) {
+      get('map-credit').textContent = isGroups
+        ? 'Vista satelital de Google Maps · Límites de map.geojson'
+        : 'Vista satelital de Google Maps · Límites de map.geojson · Conexión visual entre zonas';
+    } else {
+      get('map-credit').textContent = isGroups
+        ? 'Límites de map.geojson'
+        : 'Límites de map.geojson · Conexión visual entre zonas';
+    }
+  }
+
+  function makeBadgeIcon(label, bgColor) {
+    const isWide = label.length > 1;
+    const width = isWide ? 38 : 26;
+    const height = 26;
+    const rx = isWide ? 11 : 13;
+    const svgMarkup =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
+      `<rect x="1.5" y="1.5" width="${width - 3}" height="${height - 3}" rx="${rx}" fill="${bgColor}" stroke="#fcfdfb" stroke-width="2.5"/>` +
+      `<text x="${width / 2}" y="17" text-anchor="middle" font-family="Avenir Next,Segoe UI,system-ui,sans-serif" font-size="11.5" font-weight="800" fill="#fcfdfb">${label}</text>` +
+      `</svg>`;
+    return {
+      url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svgMarkup),
+      scaledSize: new google.maps.Size(width, height),
+      anchor: new google.maps.Point(width / 2, height / 2),
+    };
+  }
+
+  function updateGoogleCameraDataset() {
+    if (!gmap || gmapStatus !== 'ready') return;
+    const center = gmap.getCenter();
+    const zoom = gmap.getZoom();
+    mapContainer.dataset.mapEngine = 'google';
+    mapContainer.dataset.mapType = gmapShowLabels ? 'hybrid' : 'satellite';
+    mapContainer.dataset.cameraZone = cameraZone === null ? '' : (names[cameraZone] || '');
+    mapContainer.dataset.cameraZoom = zoom !== undefined && zoom !== null ? String(zoom) : '';
+    mapContainer.dataset.cameraLat = center ? center.lat().toFixed(6) : '';
+    mapContainer.dataset.cameraLng = center ? center.lng().toFixed(6) : '';
+    mapContainer.dataset.polygonsCount = String(gmapPolygons.length);
+    mapContainer.dataset.tilesLoaded = gmapTilesLoaded ? 'true' : 'false';
+  }
+
+  function clearGoogleOverlays() {
+    gmapPolygons.forEach((poly) => poly.setMap(null));
+    gmapPolygons = [];
+    gmapZoneBounds = [];
+    gmapZoneCenters = [];
+    gmapAllBounds = null;
+    gmapBuiltCount = 0;
+    [gmapMarkerA, gmapMarkerB, gmapRouteHalo, gmapRouteLine].forEach((item) => {
+      if (item) item.setMap(null);
+    });
+    gmapMarkerA = gmapMarkerB = gmapRouteHalo = gmapRouteLine = null;
+  }
+
+  function activateSvgFallback(message) {
+    if (gmapLoadTimer) {
+      clearTimeout(gmapLoadTimer);
+      gmapLoadTimer = 0;
+    }
+    gmapStatus = 'fallback';
+    clearGoogleOverlays();
+    if (gmapProjectionOverlay) {
+      try { gmapProjectionOverlay.setMap(null); } catch (_) {}
+      gmapProjectionOverlay = null;
+    }
+    gmap = null;
+    gmapEl.hidden = true;
+    svg.removeAttribute('hidden');
+    svg.style.display = '';
+    mapLabelsBtn.hidden = true;
+    mapContainer.dataset.mapEngine = 'svg';
+    mapContainer.dataset.polygonsCount = String(rings.length);
+    if (message) {
+      mapNoticeEl.textContent = message;
+      mapNoticeEl.hidden = false;
+    }
+    updateMapCredit();
+    mapView = null;
+    renderedPair = '';
+    preview();
+  }
+
+  function rebuildGooglePolygons() {
+    if (!gmap || gmapStatus !== 'ready' || !rings.length) return;
+    clearGoogleOverlays();
+    gmapAllBounds = new google.maps.LatLngBounds();
+
+    rings.forEach((ring, index) => {
+      const path = ring.map(([lon, lat]) => ({ lat: Number(lat), lng: Number(lon) }));
+      const zb = new google.maps.LatLngBounds();
+      path.forEach((pt) => {
+        zb.extend(pt);
+        gmapAllBounds.extend(pt);
+      });
+      gmapZoneBounds[index] = zb;
+      const [cx, cy] = centers[index] || [path[0]?.lng || -87.46, 0];
+      const centerLat = Math.atan(Math.sinh(cy * Math.PI / 180)) * 180 / Math.PI;
+      gmapZoneCenters[index] = Number.isFinite(centerLat) && Number.isFinite(cx)
+        ? { lat: centerLat, lng: cx }
+        : zb.getCenter().toJSON();
+
+      const poly = new google.maps.Polygon({
+        map: gmap,
+        paths: path,
+        clickable: true,
+        draggable: false,
+        editable: false,
+        geodesic: false,
+        ...GMAP_STYLE_DEFAULT,
+      });
+
+      poly.addListener('mouseover', () => {
+        if (mapPointer === index) return;
+        mapPointer = index;
+        preview();
+      });
+      poly.addListener('mouseout', () => {
+        if (mapPointer !== index) return;
+        mapPointer = null;
+        preview();
+      });
+      poly.addListener('click', () => {
+        if (activeView === 'groups') {
+          toggleGroupZone(index);
+          return;
+        }
+        tableFocus = null;
+        chooseDestination(index);
+      });
+
+      gmapPolygons[index] = poly;
+    });
+
+    gmapRouteHalo = new google.maps.Polyline({
+      map: null,
+      clickable: false,
+      geodesic: false,
+      strokeColor: '#09150f',
+      strokeOpacity: 0.65,
+      strokeWeight: 4.5,
+      zIndex: 55,
+    });
+    gmapRouteLine = new google.maps.Polyline({
+      map: null,
+      clickable: false,
+      geodesic: false,
+      strokeOpacity: 0,
+      icons: [
+        {
+          icon: { path: 'M 0,-1 0,1', strokeColor: '#ffffff', strokeOpacity: 0.95, strokeWeight: 2, scale: 3 },
+          offset: '0',
+          repeat: '12px',
+        },
+        {
+          icon: {
+            path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+            scale: 3.2,
+            fillColor: '#fde047',
+            fillOpacity: 1,
+            strokeColor: '#142820',
+            strokeWeight: 1.2,
+          },
+          offset: '100%',
+        },
+      ],
+      zIndex: 56,
+    });
+    gmapMarkerA = new google.maps.Marker({
+      map: null,
+      clickable: false,
+      zIndex: 60,
+    });
+    gmapMarkerB = new google.maps.Marker({
+      map: null,
+      clickable: false,
+      zIndex: 61,
+    });
+
+    gmapBuiltCount = gmapPolygons.length;
+    gmapLastCameraKey = '';
+    updateGoogleCameraDataset();
+  }
+
+  function syncGoogleCamera(fitTo) {
+    if (!gmap || gmapStatus !== 'ready' || !gmapAllBounds || gmapManualCamera) return;
+    let targetZones = null;
+    let cameraKey = '';
+    if (overview) {
+      cameraKey = 'overview';
+    } else if (cameraZone !== null && (activeView === 'groups' || fitTo === destination)) {
+      targetZones = [cameraZone];
+      cameraKey = 'zone:' + cameraZone;
+    } else if (activeView === 'groups' && members.size) {
+      targetZones = [...members].sort((a, b) => a - b);
+      cameraKey = 'group:' + targetZones.join(',');
+    } else {
+      targetZones = origin === fitTo ? [origin] : [origin, fitTo];
+      cameraKey = 'pair:' + targetZones.join(',');
+    }
+
+    if (cameraKey === gmapLastCameraKey) return;
+    gmapLastCameraKey = cameraKey;
+
+    const targetBounds = new google.maps.LatLngBounds();
+    if (targetZones && targetZones.length) {
+      targetZones.forEach((idx) => {
+        const zb = gmapZoneBounds[idx];
+        if (zb) targetBounds.union(zb);
+      });
+    } else {
+      targetBounds.union(gmapAllBounds);
+    }
+    if (targetBounds.isEmpty()) return;
+
+    gmapProgrammaticMove = true;
+    gmap.fitBounds(targetBounds, { top: 40, right: 48, bottom: 44, left: 36 });
+    google.maps.event.addListenerOnce(gmap, 'idle', () => {
+      if (gmap && gmap.getZoom() > 18) {
+        gmapProgrammaticMove = true;
+        gmap.setZoom(18);
+      }
+      gmapProgrammaticMove = false;
+      updateGoogleCameraDataset();
+    });
+    updateGoogleCameraDataset();
+  }
+
+  function drawGoogleRatesMap(to, fitTo) {
+    if (!gmap || gmapStatus !== 'ready') return;
+    if (rings.length && gmapBuiltCount !== rings.length) rebuildGooglePolygons();
+    if (!gmapPolygons.length) return;
+    gmapFitTo = fitTo;
+
+    get('map-name').textContent = 'Polígonos de ' + names[origin] + ' y ' + names[to] + ' sobre vista satelital.';
+
+    gmapPolygons.forEach((poly, index) => {
+      if (index === origin && index === to) {
+        poly.setOptions(GMAP_STYLE_SAME);
+      } else if (index === to) {
+        poly.setOptions(to === destination ? GMAP_STYLE_DEST : GMAP_STYLE_DEST_PREVIEW);
+      } else if (index === origin) {
+        poly.setOptions(GMAP_STYLE_ORIGIN);
+      } else if (index === mapPointer) {
+        poly.setOptions(GMAP_STYLE_HOVER);
+      } else {
+        poly.setOptions(GMAP_STYLE_DEFAULT);
+      }
+    });
+
+    const centerA = gmapZoneCenters[origin];
+    const centerB = gmapZoneCenters[to];
+    if (origin === to) {
+      gmapRouteHalo.setMap(null);
+      gmapRouteLine.setMap(null);
+      gmapMarkerB.setMap(null);
+      gmapMarkerA.setOptions({
+        map: gmap,
+        position: centerA,
+        icon: makeBadgeIcon('A/B', '#117347'),
+      });
+    } else {
+      gmapRouteHalo.setOptions({ map: gmap, path: [centerA, centerB] });
+      gmapRouteLine.setOptions({ map: gmap, path: [centerA, centerB] });
+      gmapMarkerA.setOptions({
+        map: gmap,
+        position: centerA,
+        icon: makeBadgeIcon('A', '#117347'),
+      });
+      gmapMarkerB.setOptions({
+        map: gmap,
+        position: centerB,
+        icon: makeBadgeIcon('B', '#b45309'),
+      });
+    }
+
+    syncGoogleCamera(fitTo);
+    updateGoogleCameraDataset();
+  }
+
+  function renderGoogleGroupMap() {
+    if (!gmap || gmapStatus !== 'ready') return;
+    if (rings.length && gmapBuiltCount !== rings.length) rebuildGooglePolygons();
+    if (!gmapPolygons.length) return;
+
+    gmapRouteHalo.setMap(null);
+    gmapRouteLine.setMap(null);
+    gmapMarkerA.setMap(null);
+    gmapMarkerB.setMap(null);
+
+    const blockedZone = mapPointer === null ? undefined : otherOwner(mapPointer);
+    gmapPolygons.forEach((poly, index) => {
+      const owner = owners.get(index);
+      const isMember = members.has(index);
+      const isOther = owner !== undefined && owner !== editingGroupIdx;
+      const isHovered = mapPointer === index;
+
+      if (isMember) {
+        poly.setOptions(isHovered
+          ? { ...GMAP_STYLE_GROUP_MEMBER, strokeColor: '#ffffff', strokeWeight: 3.4, zIndex: 45 }
+          : GMAP_STYLE_GROUP_MEMBER);
+      } else if (isOther) {
+        poly.setOptions(isHovered
+          ? { ...GMAP_STYLE_GROUP_OTHER, strokeColor: '#fde047', strokeWeight: 3.2, zIndex: 42 }
+          : GMAP_STYLE_GROUP_OTHER);
+      } else if (isHovered) {
+        poly.setOptions(GMAP_STYLE_HOVER);
+      } else {
+        poly.setOptions(GMAP_STYLE_DEFAULT);
+      }
+    });
+
+    const cameraLabel = cameraZone === null || gmapManualCamera ? '' : names[cameraZone];
+    get('map-name').textContent = 'Mapa satelital de grupos de destinos. Zonas seleccionadas: ' + members.size + '.'
+      + (cameraLabel ? ' Centrado en ' + cameraLabel + '.' : '');
+    get('map-group-count').textContent = members.size + (members.size === 1 ? ' zona' : ' zonas');
+    get('preview').hidden = mapPointer === null && !cameraLabel;
+    if (mapPointer !== null) {
+      const state = blockedZone ? ' · En ' + blockedZone.name : (members.has(mapPointer) ? ' · Quitar' : ' · Añadir');
+      get('preview').textContent = names[mapPointer] + state;
+    } else {
+      get('preview').textContent = cameraLabel;
+    }
+
+    syncGoogleCamera(destination);
+    updateGoogleCameraDataset();
+  }
+
+  function initGoogleMap() {
+    if (gmapStatus === 'fallback' || gmapStatus === 'ready') return;
+    if (!window.google?.maps?.Map) {
+      activateSvgFallback('No se pudo inicializar Google Maps. Mostrando el visor de polígonos.');
+      return;
+    }
+    if (gmapLoadTimer) {
+      clearTimeout(gmapLoadTimer);
+      gmapLoadTimer = 0;
+    }
+
+    try {
+      gmapStatus = 'ready';
+      gmapEl.hidden = false;
+      svg.setAttribute('hidden', '');
+      svg.style.display = 'none';
+      mapNoticeEl.hidden = true;
+      mapLabelsBtn.hidden = false;
+      mapLabelsBtn.setAttribute('aria-pressed', String(gmapShowLabels));
+
+      gmap = new google.maps.Map(gmapEl, {
+        center: { lat: 20.2114, lng: -87.4654 },
+        zoom: 11,
+        mapTypeId: gmapShowLabels ? 'hybrid' : 'satellite',
+        tilt: 0,
+        disableDefaultUI: true,
+        zoomControl: false,
+        mapTypeControl: false,
+        streetViewControl: false,
+        fullscreenControl: false,
+        rotateControl: false,
+        scaleControl: true,
+        gestureHandling: 'greedy',
+        clickableIcons: false,
+        keyboardShortcuts: false,
+      });
+
+      gmapProjectionOverlay = new google.maps.OverlayView();
+      gmapProjectionOverlay.onAdd = () => {};
+      gmapProjectionOverlay.draw = () => {};
+      gmapProjectionOverlay.onRemove = () => {};
+      gmapProjectionOverlay.setMap(gmap);
+
+      gmap.addListener('dragstart', () => {
+        gmapManualCamera = true;
+        mapPointer = null;
+      });
+      gmap.addListener('zoom_changed', () => {
+        if (!gmapProgrammaticMove) gmapManualCamera = true;
+        updateGoogleCameraDataset();
+      });
+      gmap.addListener('center_changed', () => {
+        updateGoogleCameraDataset();
+      });
+      gmap.addListener('idle', () => {
+        gmapProgrammaticMove = false;
+        updateGoogleCameraDataset();
+      });
+      gmap.addListener('tilesloaded', () => {
+        gmapTilesLoaded = true;
+        updateGoogleCameraDataset();
+      });
+
+      updateMapCredit();
+      if (rings.length) rebuildGooglePolygons();
+      preview();
+    } catch (_) {
+      activateSvgFallback('No se pudo inicializar la capa satelital de Google Maps. Mostrando el visor de polígonos.');
+    }
+  }
+
+  function loadGoogleMapsLayer() {
+    if (cfg.googleMaps?.enabled === false) {
+      activateSvgFallback();
+      return;
+    }
+    const apiKey = String(window.GOOGLE_MAPS_API_KEY || '').trim();
+    if (!apiKey || apiKey.includes('TU_API_KEY')) {
+      activateSvgFallback('Capa satelital no disponible (falta GOOGLE_MAPS_API_KEY en config.js). Mostrando el visor de polígonos.');
+      return;
+    }
+
+    const prevAuthFailure = window.gm_authFailure;
+    window.gm_authFailure = () => {
+      if (typeof prevAuthFailure === 'function') {
+        try { prevAuthFailure(); } catch (_) {}
+      }
+      activateSvgFallback('Google Maps rechazó la clave o el dominio actual. Mostrando el visor de polígonos.');
+    };
+
+    if (window.google?.maps?.Map) {
+      initGoogleMap();
+      return;
+    }
+
+    gmapStatus = 'loading';
+    const cbName = '__onrouteTrInitGmaps';
+    window[cbName] = () => {
+      delete window[cbName];
+      initGoogleMap();
+    };
+
+    gmapLoadTimer = window.setTimeout(() => {
+      if (gmapStatus !== 'ready') {
+        activateSvgFallback('La capa satelital de Google Maps tardó demasiado en responder. Mostrando el visor de polígonos.');
+      }
+    }, 8000);
+
+    const script = document.createElement('script');
+    const lang = encodeURIComponent(cfg.googleMaps?.language || 'es');
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&language=${lang}&v=weekly&loading=async&callback=${cbName}`;
+    script.async = true;
+    script.defer = true;
+    script.onerror = () => {
+      activateSvgFallback('No se pudo cargar la capa satelital de Google Maps. Mostrando el visor de polígonos.');
+    };
+    document.head.appendChild(script);
+  }
+
+  // Utilidades de solo lectura para inspección y pruebas automatizadas del mapa.
+  root.onrouteMapDebug = {
+    getEngine: () => (gmapStatus === 'ready' && gmap ? 'google' : 'svg'),
+    getPolygonsCount: () => (gmapStatus === 'ready' && gmap ? gmapPolygons.length : svg.querySelectorAll('polygon[data-zone]').length),
+    isTilesLoaded: () => gmapTilesLoaded,
+    getCamera: () => {
+      if (gmapStatus === 'ready' && gmap) {
+        const c = gmap.getCenter();
+        const b = gmap.getBounds();
+        return {
+          engine: 'google',
+          lat: c ? c.lat() : null,
+          lng: c ? c.lng() : null,
+          zoom: gmap.getZoom(),
+          zone: cameraZone === null ? '' : (names[cameraZone] || ''),
+          bounds: b ? b.toJSON() : null,
+          mapType: gmap.getMapTypeId(),
+        };
+      }
+      return {
+        engine: 'svg',
+        cameraX: Number(svg.dataset.cameraX || 0),
+        cameraY: Number(svg.dataset.cameraY || 0),
+        cameraScale: Number(svg.dataset.cameraScale || 0),
+        zone: svg.dataset.cameraZone || '',
+      };
+    },
+    getZoneGeo: (index) => {
+      const zb = gmapZoneBounds[index];
+      return {
+        name: names[index] || '',
+        center: gmapZoneCenters[index] || null,
+        bounds: zb ? zb.toJSON() : null,
+      };
+    },
+    getZoneScreenPoint: (index) => {
+      if (gmapStatus === 'ready' && gmap && gmapProjectionOverlay && gmapZoneCenters[index]) {
+        const proj = gmapProjectionOverlay.getProjection();
+        if (!proj) return null;
+        const pt = proj.fromLatLngToContainerPixel(new google.maps.LatLng(gmapZoneCenters[index]));
+        if (!pt) return null;
+        const rect = gmapEl.getBoundingClientRect();
+        return { x: rect.left + pt.x, y: rect.top + pt.y, localX: pt.x, localY: pt.y };
+      }
+      return null;
+    },
+    getPolygonVertexScreenPoint: (index, vertexIdx = 0) => {
+      if (gmapStatus === 'ready' && gmap && gmapProjectionOverlay && gmapPolygons[index]) {
+        const proj = gmapProjectionOverlay.getProjection();
+        const path = gmapPolygons[index].getPath();
+        if (!proj || !path || !path.getLength()) return null;
+        const ll = path.getAt(vertexIdx % path.getLength());
+        const pt = proj.fromLatLngToContainerPixel(ll);
+        if (!pt) return null;
+        return { lat: ll.lat(), lng: ll.lng(), localX: pt.x, localY: pt.y };
+      }
+      return null;
+    },
+  };
 
   // ── Dibujo SVG y Cámara (port fiel de la demo) ──────────────
   function put(parent, name, attrs, value) {
@@ -467,8 +1070,10 @@
 
   function preview() {
     if (!names.length || activeView === 'history') return;
+    const useGoogle = gmapStatus === 'ready' && Boolean(gmap);
     if (activeView === 'groups') {
-      renderGroupMap();
+      if (useGoogle) renderGoogleGroupMap();
+      else renderGroupMap();
       return;
     }
     const tablePreview = tablePointer ?? tableFocus ?? destination;
@@ -481,15 +1086,21 @@
     });
     get('map-origin').textContent = names[origin];
     get('map-destination').textContent = names[to];
-    get('preview').textContent = 'Vista previa';
-    get('preview').hidden = (to === destination);
-    drawMap(to, mapPointer === null ? tablePreview : (mapView?.fitTo ?? destination));
+    get('preview').textContent = mapPointer !== null ? names[to] : 'Vista previa';
+    get('preview').hidden = (to === destination && mapPointer === null);
+    if (useGoogle) {
+      drawGoogleRatesMap(to, mapPointer === null ? tablePreview : (gmapFitTo ?? destination));
+    } else {
+      drawMap(to, mapPointer === null ? tablePreview : (mapView?.fitTo ?? destination));
+    }
   }
 
   function frameSelection(zone = null, all = false) {
     overview = all;
     cameraZone = zone;
     manualCamera = null;
+    gmapManualCamera = false;
+    gmapLastCameraKey = '';
     tablePointer = tableFocus = mapPointer = null;
   }
 
@@ -1087,7 +1698,7 @@
     get('workspace').classList.toggle('or-group-mode', isGroups);
 
     get('map-hint').textContent = isGroups ? 'Elige zonas del grupo · Arrastra para mover el mapa' : 'Elige el destino B · Arrastra para mover el mapa';
-    get('map-credit').textContent = isGroups ? 'Límites de map.geojson' : 'Límites de map.geojson · Conexión visual entre zonas';
+    updateMapCredit();
     get('fit').textContent = isGroups ? 'Ver grupo' : 'Ver A y B';
 
     if (isGroups) {
@@ -1098,6 +1709,15 @@
       renderEditor();
     } else if (isHistory) {
       loadHistory();
+    }
+
+    if (!isHistory && gmapStatus === 'ready' && gmap) {
+      requestAnimationFrame(() => {
+        if (!gmap) return;
+        google.maps.event.trigger(gmap, 'resize');
+        gmapLastCameraKey = '';
+        preview();
+      });
     }
   }
 
@@ -1192,6 +1812,13 @@
   svg.addEventListener('lostpointercapture', endMapDrag);
 
   function zoomMap(factor) {
+    if (gmapStatus === 'ready' && gmap) {
+      gmapManualCamera = true;
+      const currentZoom = gmap.getZoom() ?? 11;
+      const delta = factor > 1 ? 1 : -1;
+      gmap.setZoom(clamp(currentZoom + delta, 5, 20));
+      return;
+    }
     const camera = manualCamera ?? mapView?.camera;
     if (!camera) return;
     const overviewScale = fitMap(null, svg.clientWidth, svg.clientHeight).scale;
@@ -1203,11 +1830,25 @@
   const panKeys = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
   get('map-zoom').addEventListener('keydown', (event) => {
     const offset = panKeys[event.key];
+    if (!offset) return;
+    if (gmapStatus === 'ready' && gmap) {
+      event.preventDefault();
+      gmapManualCamera = true;
+      gmap.panBy(offset[0] * 70, -offset[1] * 70);
+      return;
+    }
     const camera = manualCamera ?? mapView?.camera;
-    if (!offset || !camera) return;
+    if (!camera) return;
     event.preventDefault();
     const distance = 55 / camera.scale;
     setManualCamera({ ...camera, x: camera.x + offset[0] * distance, y: camera.y + offset[1] * distance });
+  });
+  mapLabelsBtn.addEventListener('click', () => {
+    if (gmapStatus !== 'ready' || !gmap) return;
+    gmapShowLabels = !gmapShowLabels;
+    mapLabelsBtn.setAttribute('aria-pressed', String(gmapShowLabels));
+    gmap.setMapTypeId(gmapShowLabels ? 'hybrid' : 'satellite');
+    updateGoogleCameraDataset();
   });
 
   // ── Listeners principales ────────────────────────────────────
@@ -1270,11 +1911,15 @@
       if (width === currentWidth && height === currentHeight) return;
       currentWidth = width;
       currentHeight = height;
+      if (gmapStatus === 'ready' && gmap) {
+        google.maps.event.trigger(gmap, 'resize');
+      }
       preview();
     }).observe(get('map'));
   }
 
-  // Carga inicial desde WordPress.
+  // Iniciar carga de Google Maps (únicamente en esta pantalla del tabulador) y datos desde WordPress.
+  loadGoogleMapsLayer();
   (async function boot() {
     try {
       const data = await api('/admin/bootstrap');

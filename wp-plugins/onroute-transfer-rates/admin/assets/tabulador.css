@@ -159,18 +159,28 @@
 #onroute-rates-app .or-pagination span { margin-right: auto; color: var(--or-soft); font-size: 11px; }
 #onroute-rates-app .or-pagination button { width: 32px; padding: 0; font-size: 19px; line-height: 1; }
 #onroute-rates-app .or-map-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 13px; }
-#onroute-rates-app .or-map { position: relative; background: var(--or-map); border-block: 1px solid var(--or-line); flex: 1 0 320px; min-height: 320px; }
+#onroute-rates-app .or-map-notice {
+  margin: 0 13px 8px; padding: 7px 10px; border-radius: 8px;
+  background: #fff9ec; border: 1px solid #f0c18e; color: #7a4312;
+  font-size: 11px; font-weight: 600; line-height: 1.35;
+}
+#onroute-rates-app .or-map { position: relative; background: var(--or-map); border-block: 1px solid var(--or-line); flex: 1 0 380px; min-height: 380px; overflow: hidden; }
+#onroute-rates-app .or-gmap { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; background: #142820; }
+#onroute-rates-app .or-gmap .gm-style img { max-width: none; }
 #onroute-rates-app .or-map-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
-#onroute-rates-app .or-map svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; user-select: none; }
+#onroute-rates-app .or-map-actions button[aria-pressed="true"] {
+  background: var(--or-accent-bg); color: var(--or-action); border-color: var(--or-a-wash);
+}
+#onroute-rates-app .or-map svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; cursor: grab; touch-action: none; user-select: none; }
 #onroute-rates-app .or-map [data-zone] { pointer-events: visibleFill; cursor: pointer; }
 #onroute-rates-app .or-map svg.or-dragging, #onroute-rates-app .or-map svg.or-dragging [data-zone] { cursor: grabbing; }
-#onroute-rates-app .or-map-zoom { position: absolute; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
-#onroute-rates-app .or-map-zoom button { width: 32px; padding: 0; font-size: 17px; line-height: 1; }
+#onroute-rates-app .or-map-zoom { position: absolute; right: 10px; bottom: 32px; z-index: 5; display: flex; flex-direction: column; gap: 4px; }
+#onroute-rates-app .or-map-zoom button { width: 32px; padding: 0; font-size: 17px; line-height: 1; box-shadow: 0 2px 6px rgba(0, 0, 0, .2); }
 #onroute-rates-app .or-map [pointer-events="none"], #onroute-rates-app .or-preview { pointer-events: none; }
 #onroute-rates-app .or-preview {
-  max-width: calc(100% - 42px); overflow-wrap: anywhere; position: absolute; top: 8px; right: 8px;
-  border: 1px solid var(--or-line); background: var(--or-paper); border-radius: 20px;
-  padding: 3px 8px; font-size: 10px; font-weight: 700;
+  max-width: calc(100% - 42px); overflow-wrap: anywhere; position: absolute; top: 10px; right: 10px; z-index: 5;
+  border: 1px solid var(--or-line); background: rgba(252, 253, 251, .94); border-radius: 20px;
+  padding: 4px 10px; font-size: 11px; font-weight: 700; box-shadow: 0 2px 8px rgba(0, 0, 0, .22);
 }
 #onroute-rates-app .or-map-key { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 9px 13px 4px; }
 #onroute-rates-app .or-map-key > div { display: flex; gap: 7px; align-items: flex-start; min-width: 0; }

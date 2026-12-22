@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: OnRoute México - Tabulador de Traslados
- * Description: Tabulador administrativo de tarifas de traslados con mapa interactivo de polígonos, grupos exclusivos de descuentos/incrementos, borrador, publicación, historial y reversión.
- * Version: 1.0.0
+ * Description: Tabulador administrativo de tarifas de traslados con mapa satelital interactivo de polígonos, grupos exclusivos de descuentos/incrementos, borrador, publicación, historial y reversión.
+ * Version: 1.1.0
  * Author: OnRoute México
  * Requires PHP: 8.0
  */
@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ONROUTE_TR_VERSION', '1.0.0' );
+define( 'ONROUTE_TR_VERSION', '1.1.0' );
 define( 'ONROUTE_TR_PLUGIN_FILE', __FILE__ );
 define( 'ONROUTE_TR_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ONROUTE_TR_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -78,21 +78,42 @@ add_action( 'admin_menu', function () {
 			[],
 			ONROUTE_TR_VERSION
 		);
+
+		// Reutilizar la configuración existente del sitio (/config.js) únicamente en esta pantalla.
+		$admin_deps  = [];
+		$config_file = ABSPATH . 'config.js';
+		$has_config  = is_readable( $config_file );
+		if ( $has_config ) {
+			wp_enqueue_script(
+				'onroute-tr-site-config',
+				home_url( '/config.js' ),
+				[],
+				(string) filemtime( $config_file ),
+				true
+			);
+			$admin_deps[] = 'onroute-tr-site-config';
+		}
+
 		wp_enqueue_script(
 			'onroute-tr-admin',
 			ONROUTE_TR_PLUGIN_URL . 'admin/assets/tabulador.js',
-			[],
+			$admin_deps,
 			ONROUTE_TR_VERSION,
 			true
 		);
 		wp_localize_script( 'onroute-tr-admin', 'ONROUTE_TR_CONFIG', [
-			'restBase' => esc_url_raw( rest_url( 'onroute-rates/v1' ) ),
-			'nonce'    => wp_create_nonce( 'wp_rest' ),
-			'caps'     => [
+			'restBase'   => esc_url_raw( rest_url( 'onroute-rates/v1' ) ),
+			'nonce'      => wp_create_nonce( 'wp_rest' ),
+			'caps'       => [
 				'view'    => current_user_can( ONROUTE_TR_CAP_VIEW ),
 				'edit'    => current_user_can( ONROUTE_TR_CAP_EDIT ),
 				'publish' => current_user_can( ONROUTE_TR_CAP_PUBLISH ),
 				'import'  => current_user_can( 'manage_options' ),
+			],
+			'googleMaps' => [
+				'enabled'   => true,
+				'language'  => 'es',
+				'hasConfig' => $has_config,
 			],
 		] );
 	} );

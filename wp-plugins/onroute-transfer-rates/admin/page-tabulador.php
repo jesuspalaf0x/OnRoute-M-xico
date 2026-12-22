@@ -107,11 +107,14 @@ if ( ! defined( 'ABSPATH' ) ) {
             <small id="or-map-hint">Elige el destino B · Arrastra para mover el mapa</small>
           </div>
           <div class="or-map-actions">
+            <button id="or-map-labels" type="button" aria-pressed="true" hidden>Etiquetas</button>
             <button id="or-fit" type="button">Ver A y B</button>
             <button id="or-overview" type="button">Ver todas las zonas</button>
           </div>
         </div>
-        <div id="or-map" class="or-map">
+        <div id="or-map-notice" class="or-map-notice" role="status" aria-live="polite" hidden></div>
+        <div id="or-map" class="or-map" data-map-engine="svg">
+          <div id="or-gmap" class="or-gmap" aria-label="Mapa satelital de zonas de OnRoute" hidden></div>
           <svg id="or-svg" role="img" aria-labelledby="or-map-name" aria-describedby="or-map-hint">
             <title id="or-map-name">Mapa de polígonos de OnRoute</title>
           </svg>
