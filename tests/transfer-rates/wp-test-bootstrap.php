@@ -217,8 +217,12 @@ $dbName = getenv( 'ONROUTE_MYSQL_DB' ) ?: 'onroute_test';
 $GLOBALS['wpdb'] = new WPDB_Mysqli_Test( 'localhost', 'root', '', $dbName, $socket );
 
 $plugin_dir = dirname( __DIR__, 2 ) . '/wp-plugins/onroute-transfer-rates';
+if ( ! defined( 'ONROUTE_TR_PLUGIN_DIR' ) ) {
+	define( 'ONROUTE_TR_PLUGIN_DIR', $plugin_dir . '/' );
+}
 require_once $plugin_dir . '/includes/class-schema.php';
 require_once $plugin_dir . '/includes/class-pricing-engine.php';
+require_once $plugin_dir . '/includes/class-public-surfaces.php';
 require_once $plugin_dir . '/includes/class-publisher.php';
 require_once $plugin_dir . '/includes/class-repository.php';
 require_once $plugin_dir . '/includes/class-importer.php';

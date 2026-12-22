@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OnRoute México - Tabulador de Traslados
  * Description: Tabulador administrativo de tarifas de traslados con mapa satelital interactivo de polígonos, grupos exclusivos de descuentos/incrementos, borrador, publicación, historial y reversión.
- * Version: 1.1.0
+ * Version: 1.2.0
  * Author: OnRoute México
  * Requires PHP: 8.0
  */
@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ONROUTE_TR_VERSION', '1.1.0' );
+define( 'ONROUTE_TR_VERSION', '1.2.0' );
 define( 'ONROUTE_TR_PLUGIN_FILE', __FILE__ );
 define( 'ONROUTE_TR_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ONROUTE_TR_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -22,6 +22,7 @@ define( 'ONROUTE_TR_CAP_PUBLISH', 'onroute_rates_publish' );
 
 require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-schema.php';
 require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-pricing-engine.php';
+require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-public-surfaces.php';
 require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-publisher.php';
 require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-repository.php';
 require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-importer.php';
@@ -32,6 +33,8 @@ require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-rest-controller.php';
  */
 register_activation_hook( __FILE__, function () {
 	OnRoute_TR_Schema::install();
+	OnRoute_TR_Public_Surfaces::register_rewrite_rules();
+	flush_rewrite_rules( false );
 } );
 
 /**
@@ -40,6 +43,23 @@ register_activation_hook( __FILE__, function () {
 add_action( 'plugins_loaded', function () {
 	OnRoute_TR_Schema::maybe_upgrade();
 } );
+
+/**
+ * Registra rutas dinámicas para /guia-traslados-riviera-maya.html y /llms.txt.
+ */
+add_filter( 'query_vars', function ( array $vars ): array {
+	$vars[] = OnRoute_TR_Public_Surfaces::QUERY_VAR;
+	return $vars;
+} );
+
+add_action( 'init', function () {
+	OnRoute_TR_Public_Surfaces::register_rewrite_rules();
+	OnRoute_TR_Public_Surfaces::maybe_flush_rewrite_rules();
+}, 1 );
+
+add_action( 'parse_request', function ( $wp ) {
+	OnRoute_TR_Public_Surfaces::maybe_serve_request( $wp );
+}, 5 );
 
 /**
  * Registra endpoints REST bajo onroute-rates/v1.

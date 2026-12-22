@@ -1,0 +1,397 @@
+{
+  "schema_version": 1,
+  "default_fx_rate": 17.5,
+  "routes": {
+    "tqo-aldea-tulum-cristal": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Aldea Tulum", "Colonia Cristal"],
+      "card_to_es": "Aldea Tulum / Colonia Cristal",
+      "card_to_en": "Aldea Tulum / Colonia Cristal",
+      "guide_label": "TQO → Aldea Tulum / Colonia Cristal",
+      "llms_label": "TQO → Aldea Tulum / Colonia Cristal",
+      "dur": "40 – 45 min",
+      "llms_dur": null
+    },
+    "tqo-veleta-palmas": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Colonia La Veleta", "Fraccionamiento Palmas"],
+      "card_to_es": "Colonia La Veleta / Palmas",
+      "card_to_en": "Colonia La Veleta / Palmas",
+      "guide_label": "TQO → Colonia La Veleta / Palmas",
+      "llms_label": "TQO → Colonia La Veleta / Palmas",
+      "dur": "45 – 50 min",
+      "llms_dur": null
+    },
+    "tqo-tulum-centro": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Centro Tulum"],
+      "card_to_es": "Tulum Centro",
+      "card_to_en": "Tulum Centro",
+      "guide_label": "TQO → Tulum Centro",
+      "llms_label": "TQO → Tulum Centro",
+      "en_label": "TQO to Tulum Downtown (1–4 pax, one-way)",
+      "dur": "50 – 55 min",
+      "en_dur": "~55 min",
+      "llms_dur": "~55 min"
+    },
+    "tqo-aldea-zama": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Aldea Zama"],
+      "card_to_es": "Aldea Zama",
+      "card_to_en": "Aldea Zama",
+      "guide_label": "TQO → Aldea Zama",
+      "llms_label": "TQO → Aldea Zama",
+      "dur": "55 – 60 min",
+      "llms_dur": null
+    },
+    "tqo-zona-hotelera": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": [
+        "Zona Hotelera 1",
+        "Zona Hotelera 2",
+        "Zona Hotelera 3",
+        "Zona Hotelera 4",
+        "Zona Hotelera 5"
+      ],
+      "card_to_es": "Zona Hotelera de Tulum",
+      "card_to_en": "Tulum Hotel Zone",
+      "guide_label": "TQO → Zona Hotelera de Tulum (Zonas 1 a 5)",
+      "llms_label": "TQO → Zona Hotelera de Tulum (Zonas 1 a 5)",
+      "en_label": "TQO to Tulum Hotel Zone (1–4 pax, one-way)",
+      "dur": "1h 10m – 1h 25m",
+      "en_dur": "~1h 15m",
+      "llms_dur": "~1h 15m"
+    },
+    "tqo-tren-maya": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Estación Tren Maya"],
+      "card_to_es": "Estación Tren Maya Tulum",
+      "card_to_en": "Tulum Tren Maya Station",
+      "guide_label": "TQO → Estación Tren Maya Tulum",
+      "llms_label": "TQO → Estación Tren Maya Tulum",
+      "dur": "55 min",
+      "llms_dur": null
+    },
+    "tqo-sian-kaan": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": [
+        "Sian Kaan 1",
+        "Sian Kaan 2",
+        "Sian Kaan 3",
+        "Sian Kaan 4"
+      ],
+      "card_to_es": "Reserva de Sian Ka'an",
+      "card_to_en": "Sian Ka'an Reserve",
+      "guide_label": "TQO → Reserva de Sian Ka'an (Zonas 1 a 4)",
+      "llms_label": "TQO → Sian Ka'an (Zonas 1 a 4)",
+      "dur": "1h 30m – 2h 00m",
+      "llms_dur": null
+    },
+    "tqo-playa-del-carmen-playacar": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Playa del Carmen Centro", "PlayaCar"],
+      "card_to_es": "Playa del Carmen Centro / Playacar",
+      "card_to_en": "Playa del Carmen Downtown / Playacar",
+      "guide_label": "TQO → Playa del Carmen Centro / Playacar",
+      "llms_label": "TQO → Playa del Carmen Centro / Playacar",
+      "dur": "1h 40m – 1h 45m",
+      "llms_dur": null
+    },
+    "tqo-playa-del-carmen-centro": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Playa del Carmen Centro"],
+      "card_to_es": "Playa del Carmen Centro",
+      "card_to_en": "Playa del Carmen Downtown",
+      "guide_label": "TQO → Playa del Carmen Centro",
+      "llms_label": "TQO → Playa del Carmen Centro",
+      "dur": "1h 45m",
+      "llms_dur": "~1h 45m"
+    },
+    "tqo-valladolid": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Valladolid"],
+      "card_to_es": "Valladolid, Yucatán",
+      "card_to_en": "Valladolid, Yucatán",
+      "guide_label": "TQO → Valladolid, Yucatán",
+      "llms_label": "TQO → Valladolid",
+      "dur": "1h 55m",
+      "llms_dur": null
+    },
+    "tqo-mayakoba": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Mayakobá"],
+      "card_to_es": "Mayakobá",
+      "card_to_en": "Mayakobá",
+      "guide_label": "TQO → Mayakobá",
+      "llms_label": "TQO → Mayakobá",
+      "dur": "1h 55m",
+      "llms_dur": null
+    },
+    "tqo-puerto-morelos": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Puerto Morelos"],
+      "card_to_es": "Puerto Morelos",
+      "card_to_en": "Puerto Morelos",
+      "guide_label": "TQO → Puerto Morelos",
+      "llms_label": "TQO → Puerto Morelos",
+      "dur": "2h 15m",
+      "llms_dur": null
+    },
+    "tqo-aeropuerto-cancun": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Aeropuerto Cancún"],
+      "card_to_es": "Aeropuerto Internacional de Cancún (CUN)",
+      "card_to_en": "Cancun International Airport (CUN)",
+      "guide_label": "TQO → Aeropuerto Internacional de Cancún (CUN)",
+      "llms_label": "TQO → Aeropuerto Internacional de Cancún (CUN)",
+      "dur": "2h 20m – 2h 30m",
+      "llms_dur": "~2h 25m"
+    },
+    "tqo-cancun-zona-hotelera": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Zona Hotelera Cancún"],
+      "card_to_es": "Cancún Zona Hotelera",
+      "card_to_en": "Cancun Hotel Zone",
+      "guide_label": "TQO → Cancún Zona Hotelera",
+      "llms_label": "TQO → Cancún Zona Hotelera",
+      "dur": "2h 40m",
+      "llms_dur": null
+    },
+    "tqo-chiquila": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Chiquilá"],
+      "card_to_es": "Chiquilá (Ferry a Isla Holbox)",
+      "card_to_en": "Chiquilá (Holbox Ferry)",
+      "guide_label": "TQO → Chiquilá (Ferry a Isla Holbox)",
+      "llms_label": "TQO → Chiquilá (Ferry Holbox)",
+      "dur": "3h 00m",
+      "llms_dur": null
+    },
+    "tqo-bacalar": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Bacalar"],
+      "card_to_es": "Laguna de Bacalar",
+      "card_to_en": "Bacalar Lagoon",
+      "guide_label": "TQO → Laguna de Bacalar",
+      "llms_label": "TQO → Laguna de Bacalar",
+      "dur": "2h 40m",
+      "llms_dur": null
+    },
+    "tqo-merida": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Mérida"],
+      "card_to_es": "Mérida, Yucatán",
+      "card_to_en": "Mérida, Yucatán",
+      "guide_label": "TQO → Mérida, Yucatán",
+      "llms_label": "TQO → Mérida, Yucatán",
+      "dur": "3h 40m",
+      "llms_dur": null
+    },
+    "tqo-bacalar-merida": {
+      "from_code": "TQO",
+      "origin": "Aeropuerto de Tulum",
+      "destinations": ["Bacalar", "Mérida"],
+      "card_to_es": "Bacalar / Mérida",
+      "card_to_en": "Bacalar / Mérida",
+      "guide_label": "TQO → Bacalar / Mérida",
+      "llms_label": "TQO → Bacalar / Mérida",
+      "dur": "2h 40m – 3h 40m",
+      "llms_dur": null
+    },
+    "cun-tren-maya": {
+      "from_code": "CUN",
+      "origin": "Aeropuerto Cancún",
+      "destinations": ["Estación Tren Maya"],
+      "card_to_es": "Estación Tren Maya Tulum",
+      "card_to_en": "Tulum Tren Maya Station",
+      "guide_label": "CUN → Estación Tren Maya Tulum",
+      "llms_label": "CUN → Estación Tren Maya Tulum",
+      "dur": "1h 40m",
+      "llms_dur": "~1h 40m"
+    },
+    "cun-tulum-centro": {
+      "from_code": "CUN",
+      "origin": "Aeropuerto Cancún",
+      "destinations": ["Centro Tulum"],
+      "card_to_es": "Tulum Centro",
+      "card_to_en": "Tulum Centro",
+      "guide_label": "CUN → Tulum Centro",
+      "llms_label": "CUN → Tulum Centro",
+      "en_label": "CUN to Tulum Downtown (1–4 pax, one-way)",
+      "dur": "1h 45m",
+      "en_dur": "~1h 45m",
+      "llms_dur": "~1h 45m"
+    },
+    "cun-aldea-zama-veleta": {
+      "from_code": "CUN",
+      "origin": "Aeropuerto Cancún",
+      "destinations": ["Aldea Zama", "Colonia La Veleta"],
+      "card_to_es": "Aldea Zama / Colonia La Veleta",
+      "card_to_en": "Aldea Zama / Colonia La Veleta",
+      "guide_label": "CUN → Aldea Zama / Colonia La Veleta",
+      "llms_label": "CUN → Aldea Zama / Colonia La Veleta",
+      "dur": "1h 45m – 1h 55m",
+      "llms_dur": null
+    },
+    "cun-zona-hotelera": {
+      "from_code": "CUN",
+      "origin": "Aeropuerto Cancún",
+      "destinations": [
+        "Zona Hotelera 1",
+        "Zona Hotelera 2",
+        "Zona Hotelera 3",
+        "Zona Hotelera 4",
+        "Zona Hotelera 5"
+      ],
+      "card_to_es": "Zona Hotelera de Tulum",
+      "card_to_en": "Tulum Hotel Zone",
+      "guide_label": "CUN → Zona Hotelera de Tulum (Zonas 1 a 5)",
+      "llms_label": "CUN → Zona Hotelera de Tulum (Zonas 1 a 5)",
+      "en_label": "CUN to Tulum Hotel Zone (1–4 pax, one-way)",
+      "dur": "1h 55m – 2h 15m",
+      "en_dur": "~2h 00m",
+      "llms_dur": null
+    },
+    "cun-valladolid": {
+      "from_code": "CUN",
+      "origin": "Aeropuerto Cancún",
+      "destinations": ["Valladolid"],
+      "card_to_es": "Valladolid, Yucatán",
+      "card_to_en": "Valladolid, Yucatán",
+      "guide_label": "CUN → Valladolid, Yucatán",
+      "llms_label": "CUN → Valladolid, Yucatán",
+      "dur": "2h 10m",
+      "llms_dur": null
+    },
+    "cun-aeropuerto-tulum": {
+      "from_code": "CUN",
+      "origin": "Aeropuerto Cancún",
+      "destinations": ["Aeropuerto de Tulum"],
+      "card_to_es": "Aeropuerto Internacional de Tulum (TQO)",
+      "card_to_en": "Tulum International Airport (TQO)",
+      "guide_label": "CUN → Aeropuerto Internacional de Tulum (TQO)",
+      "llms_label": "CUN → Aeropuerto Internacional de Tulum (TQO)",
+      "dur": "2h 20m – 2h 30m",
+      "llms_dur": null
+    },
+    "cun-bacalar": {
+      "from_code": "CUN",
+      "origin": "Aeropuerto Cancún",
+      "destinations": ["Bacalar"],
+      "card_to_es": "Laguna de Bacalar",
+      "card_to_en": "Bacalar Lagoon",
+      "guide_label": "CUN → Laguna de Bacalar",
+      "llms_label": "CUN → Laguna de Bacalar",
+      "dur": "4h 15m",
+      "llms_dur": null
+    },
+    "cun-merida": {
+      "from_code": "CUN",
+      "origin": "Aeropuerto Cancún",
+      "destinations": ["Mérida"],
+      "card_to_es": "Mérida, Yucatán",
+      "card_to_en": "Mérida, Yucatán",
+      "guide_label": "CUN → Mérida, Yucatán",
+      "llms_label": "CUN → Mérida, Yucatán",
+      "dur": "3h 45m",
+      "llms_dur": null
+    },
+    "cun-bacalar-merida": {
+      "from_code": "CUN",
+      "origin": "Aeropuerto Cancún",
+      "destinations": ["Bacalar", "Mérida"],
+      "card_to_es": "Bacalar / Mérida",
+      "card_to_en": "Bacalar / Mérida",
+      "guide_label": "CUN → Bacalar / Mérida",
+      "llms_label": "CUN → Bacalar / Mérida",
+      "dur": "3h 45m – 4h 15m",
+      "llms_dur": null
+    }
+  },
+  "surfaces": {
+    "homepage_cards": [
+      "tqo-tulum-centro",
+      "tqo-veleta-palmas",
+      "tqo-zona-hotelera",
+      "tqo-bacalar",
+      "tqo-valladolid",
+      "tqo-merida",
+      "cun-tulum-centro",
+      "cun-zona-hotelera"
+    ],
+    "guide_tqo": [
+      "tqo-aldea-tulum-cristal",
+      "tqo-veleta-palmas",
+      "tqo-tulum-centro",
+      "tqo-aldea-zama",
+      "tqo-zona-hotelera",
+      "tqo-tren-maya",
+      "tqo-sian-kaan",
+      "tqo-playa-del-carmen-playacar",
+      "tqo-valladolid",
+      "tqo-mayakoba",
+      "tqo-puerto-morelos",
+      "tqo-aeropuerto-cancun",
+      "tqo-cancun-zona-hotelera",
+      "tqo-chiquila",
+      "tqo-bacalar",
+      "tqo-merida"
+    ],
+    "guide_cun": [
+      "cun-tren-maya",
+      "cun-tulum-centro",
+      "cun-aldea-zama-veleta",
+      "cun-zona-hotelera",
+      "cun-valladolid",
+      "cun-aeropuerto-tulum",
+      "cun-bacalar",
+      "cun-merida"
+    ],
+    "guide_en_highlights": [
+      "tqo-tulum-centro",
+      "tqo-zona-hotelera",
+      "cun-tulum-centro",
+      "cun-zona-hotelera"
+    ],
+    "llms_tqo": [
+      "tqo-aldea-tulum-cristal",
+      "tqo-veleta-palmas",
+      "tqo-tulum-centro",
+      "tqo-aldea-zama",
+      "tqo-zona-hotelera",
+      "tqo-tren-maya",
+      "tqo-sian-kaan",
+      "tqo-playa-del-carmen-centro",
+      "tqo-valladolid",
+      "tqo-aeropuerto-cancun",
+      "tqo-chiquila",
+      "tqo-bacalar-merida"
+    ],
+    "llms_cun": [
+      "cun-tren-maya",
+      "cun-tulum-centro",
+      "cun-aldea-zama-veleta",
+      "cun-zona-hotelera",
+      "cun-valladolid",
+      "cun-aeropuerto-tulum",
+      "cun-bacalar-merida"
+    ]
+  }
+}

@@ -6,7 +6,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Gestiona la publicación en caché sincronizada con la revisión activa en BD.
  * La base de datos SIEMPRE decide qué revisión está activa; cualquier archivo de caché
- * se verifica contra revision_id, version y checksum_sha256 antes de servirse.
+ * (matriz JSON, Guía HTML y llms.txt) se verifica contra revision_id, version,
+ * checksum_sha256 y catalog_hash antes de servirse.
  */
 class OnRoute_TR_Publisher {
 
@@ -31,33 +32,12 @@ class OnRoute_TR_Publisher {
 		return self::get_cache_dir() . '/published-matrix.json';
 	}
 
-	/**
-	 * Construye el payload público canónico a partir de una fila de onroute_tr_revisions.
-	 */
-	public static function build_public_payload( array $revision_row ): array {
-		$effective = json_decode( (string) $revision_row['effective_matrix_json'], true );
-		if ( ! is_array( $effective ) ) {
-			$effective = [];
-		}
-
-		return [
-			'status'                    => 'active',
-			'revision_id'               => (int) $revision_row['id'],
-			'version'                   => (int) $revision_row['version_number'],
-			'published_at'              => (string) $revision_row['published_at'],
-			'checksum'                  => (string) $revision_row['checksum_sha256'],
-			'minimum_outside_tulum_mxn' => OnRoute_TR_Pricing_Engine::cents_to_number( (int) $revision_row['min_outside_tulum_cents'] ),
-			'tulum_base_zones'          => array_values( $effective['tulum_base_zones'] ?? [] ),
-			'quotable_count'            => (int) $revision_row['quotable_count'],
-			'blocked_count'             => (int) $revision_row['blocked_count'],
-			'matrix'                    => $effective['matrix_public'] ?? [],
-		];
+	public static function get_surface_cache_path( string $surface ): string {
+		$safe = ( $surface === 'guide' ) ? 'surface-guide.json' : 'surface-llms.json';
+		return self::get_cache_dir() . '/' . $safe;
 	}
 
-	/**
-	 * Escribe atómicamente (tmp + rename) el archivo de caché para la revisión activa.
-	 */
-	public static function write_cache_for_revision( array $revision_row ): bool {
+	private static function ensure_writable_cache_dir(): ?string {
 		$dir = self::get_cache_dir();
 		if ( ! is_dir( $dir ) ) {
 			if ( function_exists( 'wp_mkdir_p' ) ) {
@@ -67,18 +47,18 @@ class OnRoute_TR_Publisher {
 			}
 		}
 		if ( ! is_dir( $dir ) || ! is_writable( $dir ) ) {
+			return null;
+		}
+		return $dir;
+	}
+
+	private static function atomic_write( string $target, string $contents ): bool {
+		$dir = self::ensure_writable_cache_dir();
+		if ( $dir === null ) {
 			return false;
 		}
-
-		$payload = self::build_public_payload( $revision_row );
-		$json    = wp_json_encode( $payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
-		if ( ! is_string( $json ) ) {
-			return false;
-		}
-
-		$target = self::get_cache_file_path();
-		$tmp    = $dir . '/published-matrix.' . getmypid() . '.' . bin2hex( random_bytes( 4 ) ) . '.tmp';
-		if ( @file_put_contents( $tmp, $json, LOCK_EX ) === false ) {
+		$tmp = $dir . '/' . basename( $target ) . '.' . getmypid() . '.' . bin2hex( random_bytes( 4 ) ) . '.tmp';
+		if ( @file_put_contents( $tmp, $contents, LOCK_EX ) === false ) {
 			@unlink( $tmp );
 			return false;
 		}
@@ -90,10 +70,127 @@ class OnRoute_TR_Publisher {
 	}
 
 	/**
-	 * Lee y verifica el archivo de caché contra la revisión activa decidida por la BD.
-	 * Si el archivo no existe o corresponde a otra revisión/checksum, lo regenera automáticamente.
+	 * Construye el payload público canónico a partir de una fila de onroute_tr_revisions.
 	 */
-	public static function get_verified_public_payload( $wpdb = null ) {
+	public static function build_public_payload( array $revision_row ): array {
+		$effective = json_decode( (string) $revision_row['effective_matrix_json'], true );
+		if ( ! is_array( $effective ) ) {
+			$effective = [];
+		}
+
+		$payload = [
+			'status'                    => 'active',
+			'revision_id'               => (int) $revision_row['id'],
+			'version'                   => (int) $revision_row['version_number'],
+			'published_at'              => (string) $revision_row['published_at'],
+			'checksum'                  => (string) $revision_row['checksum_sha256'],
+			'minimum_outside_tulum_mxn' => OnRoute_TR_Pricing_Engine::cents_to_number( (int) $revision_row['min_outside_tulum_cents'] ),
+			'tulum_base_zones'          => array_values( $effective['tulum_base_zones'] ?? [] ),
+			'quotable_count'            => (int) $revision_row['quotable_count'],
+			'blocked_count'             => (int) $revision_row['blocked_count'],
+			'matrix'                    => $effective['matrix_public'] ?? [],
+		];
+
+		if ( class_exists( 'OnRoute_TR_Public_Surfaces' ) ) {
+			$payload['catalog_hash']  = OnRoute_TR_Public_Surfaces::get_catalog_hash();
+			$payload['route_catalog'] = OnRoute_TR_Public_Surfaces::get_public_catalog();
+		}
+
+		return $payload;
+	}
+
+	/**
+	 * Escribe atómicamente (tmp + rename) los archivos de caché (matriz + Guía HTML + llms.txt)
+	 * para la revisión activa y solicita purga de cachés de página si existen plugins de caché.
+	 */
+	public static function write_cache_for_revision( array $revision_row ): bool {
+		$payload = self::build_public_payload( $revision_row );
+		$json    = wp_json_encode( $payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+		if ( ! is_string( $json ) ) {
+			return false;
+		}
+
+		$ok = self::atomic_write( self::get_cache_file_path(), $json );
+
+		if ( class_exists( 'OnRoute_TR_Public_Surfaces' ) ) {
+			$base_url = OnRoute_TR_Public_Surfaces::get_base_url();
+			self::write_surface_cache( 'guide', $payload, $base_url );
+			self::write_surface_cache( 'llms', $payload, $base_url );
+		}
+
+		self::purge_external_caches( $revision_row );
+
+		return $ok;
+	}
+
+	private static function write_surface_cache( string $surface, array $payload, string $base_url ): array {
+		$body = ( $surface === 'guide' )
+			? OnRoute_TR_Public_Surfaces::render_guide_html( $payload, $base_url )
+			: OnRoute_TR_Public_Surfaces::render_llms_txt( $payload, $base_url );
+
+		$dates = OnRoute_TR_Public_Surfaces::format_published_dates( (string) ( $payload['published_at'] ?? '' ) );
+		$entry = [
+			'surface'      => $surface,
+			'revision_id'  => (int) ( $payload['revision_id'] ?? 0 ),
+			'version'      => (int) ( $payload['version'] ?? 0 ),
+			'published_at' => (string) ( $payload['published_at'] ?? '' ),
+			'checksum'     => (string) ( $payload['checksum'] ?? '' ),
+			'catalog_hash' => OnRoute_TR_Public_Surfaces::get_catalog_hash(),
+			'base_url'     => rtrim( $base_url, '/' ),
+			'etag'         => self::build_surface_etag( $surface, $payload, $base_url ),
+			'http_date'    => $dates['http_date'],
+			'body'         => $body,
+		];
+
+		$encoded = wp_json_encode( $entry, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+		if ( is_string( $encoded ) ) {
+			self::atomic_write( self::get_surface_cache_path( $surface ), $encoded );
+		}
+		return $entry;
+	}
+
+	/**
+	 * Purga cachés de página de plugins comunes de WordPress/cPanel (LiteSpeed, WP Rocket, W3TC, WP Super Cache)
+	 * al publicar o revertir una revisión.
+	 */
+	public static function purge_external_caches( array $revision_row ): void {
+		$urls = [
+			'/',
+			'/guia-traslados-riviera-maya.html',
+			'/llms.txt',
+			'/wp-json/onroute-rates/v1/public/matrix',
+		];
+
+		if ( function_exists( 'do_action' ) ) {
+			do_action( 'onroute_tr_revision_changed', $revision_row, $urls );
+
+			// LiteSpeed Cache (muy común en cPanel)
+			foreach ( $urls as $u ) {
+				do_action( 'litespeed_purge_url', $u );
+			}
+		}
+
+		// WP Super Cache
+		if ( function_exists( 'wp_cache_clear_cache' ) ) {
+			@wp_cache_clear_cache();
+		}
+
+		// W3 Total Cache
+		if ( function_exists( 'w3tc_flush_all' ) ) {
+			@w3tc_flush_all();
+		}
+
+		// WP Rocket
+		if ( function_exists( 'rocket_clean_files' ) && function_exists( 'home_url' ) ) {
+			$full_urls = array_map( fn( $u ) => home_url( $u ), $urls );
+			@rocket_clean_files( $full_urls );
+		}
+	}
+
+	/**
+	 * Consulta metadatos de la revisión activa en BD (fuente autoritativa).
+	 */
+	public static function get_active_meta( $wpdb = null ): ?array {
 		if ( ! $wpdb ) {
 			global $wpdb;
 		}
@@ -108,6 +205,20 @@ class OnRoute_TR_Publisher {
 			ARRAY_A
 		);
 
+		return is_array( $active_meta ) ? $active_meta : null;
+	}
+
+	/**
+	 * Lee y verifica el archivo de caché contra la revisión activa decidida por la BD.
+	 * Si el archivo no existe o corresponde a otra revisión/checksum/catálogo, lo regenera automáticamente.
+	 */
+	public static function get_verified_public_payload( $wpdb = null ) {
+		if ( ! $wpdb ) {
+			global $wpdb;
+		}
+		$t           = OnRoute_TR_Schema::tables( $wpdb );
+		$active_meta = self::get_active_meta( $wpdb );
+
 		if ( ! $active_meta ) {
 			return new WP_Error(
 				'no_active_revision',
@@ -116,16 +227,25 @@ class OnRoute_TR_Publisher {
 			);
 		}
 
+		$expected_catalog_hash = class_exists( 'OnRoute_TR_Public_Surfaces' )
+			? OnRoute_TR_Public_Surfaces::get_catalog_hash()
+			: '';
+
 		$cache_file = self::get_cache_file_path();
 		if ( is_readable( $cache_file ) ) {
 			$raw    = @file_get_contents( $cache_file );
 			$parsed = is_string( $raw ) ? json_decode( $raw, true ) : null;
+			$catalog_ok = ( $expected_catalog_hash === '' )
+				|| ( (string) ( $parsed['catalog_hash'] ?? '' ) === $expected_catalog_hash && is_array( $parsed['route_catalog'] ?? null ) );
+
 			if (
 				is_array( $parsed ) &&
 				( $parsed['status'] ?? '' ) === 'active' &&
 				(int) ( $parsed['revision_id'] ?? 0 ) === (int) $active_meta['id'] &&
 				(int) ( $parsed['version'] ?? 0 ) === (int) $active_meta['version_number'] &&
 				(string) ( $parsed['checksum'] ?? '' ) === (string) $active_meta['checksum_sha256'] &&
+				(string) ( $parsed['published_at'] ?? '' ) === (string) $active_meta['published_at'] &&
+				$catalog_ok &&
 				is_array( $parsed['matrix'] ?? null )
 			) {
 				return [
@@ -160,9 +280,95 @@ class OnRoute_TR_Publisher {
 		];
 	}
 
+	/**
+	 * Devuelve el HTML verificado de la guía o el texto Markdown de llms.txt,
+	 * validando SIEMPRE contra la revisión activa decidida por la BD.
+	 */
+	public static function get_verified_surface( string $surface, string $base_url, $wpdb = null ): array {
+		$base_clean  = rtrim( $base_url, '/' );
+		$active_meta = self::get_active_meta( $wpdb );
+
+		if ( ! $active_meta ) {
+			$body = ( $surface === 'guide' )
+				? OnRoute_TR_Public_Surfaces::render_guide_html( null, $base_clean )
+				: OnRoute_TR_Public_Surfaces::render_llms_txt( null, $base_clean );
+			return [
+				'verified'    => false,
+				'cache_state' => 'unverified_no_active_revision',
+				'body'        => $body,
+			];
+		}
+
+		$expected_hash = OnRoute_TR_Public_Surfaces::get_catalog_hash();
+		$cache_path    = self::get_surface_cache_path( $surface );
+
+		if ( is_readable( $cache_path ) ) {
+			$raw    = @file_get_contents( $cache_path );
+			$parsed = is_string( $raw ) ? json_decode( $raw, true ) : null;
+			if (
+				is_array( $parsed ) &&
+				( $parsed['surface'] ?? '' ) === $surface &&
+				(int) ( $parsed['revision_id'] ?? 0 ) === (int) $active_meta['id'] &&
+				(int) ( $parsed['version'] ?? 0 ) === (int) $active_meta['version_number'] &&
+				(string) ( $parsed['checksum'] ?? '' ) === (string) $active_meta['checksum_sha256'] &&
+				(string) ( $parsed['published_at'] ?? '' ) === (string) $active_meta['published_at'] &&
+				(string) ( $parsed['catalog_hash'] ?? '' ) === $expected_hash &&
+				(string) ( $parsed['base_url'] ?? '' ) === $base_clean &&
+				is_string( $parsed['body'] ?? null ) &&
+				$parsed['body'] !== ''
+			) {
+				return [
+					'verified'     => true,
+					'cache_state'  => 'hit_verified',
+					'revision_id'  => (int) $parsed['revision_id'],
+					'version'      => (int) $parsed['version'],
+					'published_at' => (string) $parsed['published_at'],
+					'etag'         => (string) $parsed['etag'],
+					'http_date'    => (string) ( $parsed['http_date'] ?? '' ),
+					'body'         => $parsed['body'],
+				];
+			}
+		}
+
+		$verified_payload = self::get_verified_public_payload( $wpdb );
+		if ( is_wp_error( $verified_payload ) ) {
+			$body = ( $surface === 'guide' )
+				? OnRoute_TR_Public_Surfaces::render_guide_html( null, $base_clean )
+				: OnRoute_TR_Public_Surfaces::render_llms_txt( null, $base_clean );
+			return [
+				'verified'    => false,
+				'cache_state' => 'unverified_error',
+				'body'        => $body,
+			];
+		}
+
+		$entry = self::write_surface_cache( $surface, $verified_payload['payload'], $base_clean );
+		return [
+			'verified'     => true,
+			'cache_state'  => 'regenerated_from_db',
+			'revision_id'  => (int) $entry['revision_id'],
+			'version'      => (int) $entry['version'],
+			'published_at' => (string) $entry['published_at'],
+			'etag'         => (string) $entry['etag'],
+			'http_date'    => (string) $entry['http_date'],
+			'body'         => (string) $entry['body'],
+		];
+	}
+
 	public static function build_etag( array $payload ): string {
 		$ver  = (int) ( $payload['version'] ?? 0 );
+		$rid  = (int) ( $payload['revision_id'] ?? 0 );
 		$hash = substr( (string) ( $payload['checksum'] ?? '' ), 0, 12 );
-		return '"onroute-tr-v' . $ver . '-' . $hash . '"';
+		$cat  = substr( (string) ( $payload['catalog_hash'] ?? '' ), 0, 8 );
+		return '"onroute-tr-v' . $ver . '-r' . $rid . '-' . $hash . ( $cat !== '' ? '-' . $cat : '' ) . '"';
+	}
+
+	public static function build_surface_etag( string $surface, array $payload, string $base_url ): string {
+		$ver  = (int) ( $payload['version'] ?? 0 );
+		$rid  = (int) ( $payload['revision_id'] ?? 0 );
+		$hash = substr( (string) ( $payload['checksum'] ?? '' ), 0, 12 );
+		$cat  = substr( OnRoute_TR_Public_Surfaces::get_catalog_hash(), 0, 8 );
+		$host = substr( hash( 'sha256', rtrim( $base_url, '/' ) ), 0, 6 );
+		return '"onroute-' . $surface . '-v' . $ver . '-r' . $rid . '-' . $hash . '-' . $cat . '-' . $host . '"';
 	}
 }

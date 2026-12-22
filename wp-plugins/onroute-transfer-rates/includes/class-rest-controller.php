@@ -127,17 +127,28 @@ class OnRoute_TR_REST_Controller {
 		$etag    = OnRoute_TR_Publisher::build_etag( $payload );
 
 		$if_none_match = $request->get_header( 'if_none_match' );
-		if ( is_string( $if_none_match ) && trim( $if_none_match ) === $etag ) {
-			$res = new WP_REST_Response( null, 304 );
-			$res->header( 'ETag', $etag );
-			$res->header( 'Cache-Control', 'no-cache, must-revalidate' );
-			return $res;
+		if ( is_string( $if_none_match ) && $if_none_match !== '' ) {
+			$matched = false;
+			foreach ( explode( ',', $if_none_match ) as $candidate ) {
+				$c = trim( $candidate );
+				if ( $c === '*' || $c === $etag || $c === 'W/' . $etag ) {
+					$matched = true;
+					break;
+				}
+			}
+			if ( $matched ) {
+				$res = new WP_REST_Response( null, 304 );
+				$res->header( 'ETag', $etag );
+				$res->header( 'Cache-Control', 'no-cache, must-revalidate' );
+				return $res;
+			}
 		}
 
 		$res = new WP_REST_Response( $payload, 200 );
 		$res->header( 'ETag', $etag );
 		$res->header( 'Cache-Control', 'no-cache, must-revalidate' );
 		$res->header( 'X-OnRoute-Rates-Version', (string) $payload['version'] );
+		$res->header( 'X-OnRoute-Rates-Revision', (string) ( $payload['revision_id'] ?? '' ) );
 		$res->header( 'X-OnRoute-Cache-State', (string) $verified['cache_state'] );
 		return $res;
 	}
