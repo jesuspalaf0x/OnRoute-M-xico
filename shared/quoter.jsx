@@ -104,6 +104,17 @@ function roundTripMXN(oneWayAmount) {
   return (Math.round(Number(oneWayAmount) * 100) * 2) / 100;
 }
 
+function makeTripKey(fromZone, toZone, fromVal, toVal, pax, roundTrip) {
+  return JSON.stringify([
+    fromZone || '',
+    toZone || '',
+    (fromVal || '').trim(),
+    (toVal || '').trim(),
+    Number(pax) || 1,
+    Boolean(roundTrip),
+  ]);
+}
+
 // ── Componente SmartQuoter ────────────────────────────────
 const SmartQuoter = ({ lang }) => {
   const accent   = '#1FA84A';
@@ -122,6 +133,7 @@ const SmartQuoter = ({ lang }) => {
   const [pax,        setPax]        = React.useState(2);
   const [roundTrip,  setRoundTrip]  = React.useState(false);
   const [result,     setResult]     = React.useState(null);
+  const [needsRecalc, setNeedsRecalc] = React.useState(false);
   const [loading,    setLoading]    = React.useState(false);
   const [geojson,    setGeojson]    = React.useState(null);
   const [mapsReady,  setMapsReady]  = React.useState(false);
@@ -138,6 +150,36 @@ const SmartQuoter = ({ lang }) => {
   const fromAc  = React.useRef(null);
   const toAc    = React.useRef(null);
   const quoteSeqRef = React.useRef(0);
+  const hadQuoteRef = React.useRef(false);
+  const tripRef = React.useRef({
+    fromZone: null,
+    toZone: null,
+    fromVal: '',
+    toVal: '',
+    pax: 2,
+    roundTrip: false,
+    tripKey: makeTripKey(null, null, '', '', 2, false),
+  });
+
+  const currentTripKey = makeTripKey(fromZone, toZone, fromVal, toVal, pax, roundTrip);
+  tripRef.current = { fromZone, toZone, fromVal, toVal, pax, roundTrip, tripKey: currentTripKey };
+  hadQuoteRef.current = Boolean(result && !result.error && !result.assisted);
+
+  // Invalida cualquier consulta pendiente y limpia cualquier cotización visible al cambiar el viaje.
+  const invalidateQuote = (patch) => {
+    quoteSeqRef.current += 1;
+    if (patch) {
+      const next = Object.assign({}, tripRef.current, patch);
+      next.tripKey = makeTripKey(next.fromZone, next.toZone, next.fromVal, next.toVal, next.pax, next.roundTrip);
+      tripRef.current = next;
+    }
+    setLoading(false);
+    if (hadQuoteRef.current) {
+      setNeedsRecalc(true);
+    }
+    hadQuoteRef.current = false;
+    setResult(null);
+  };
 
   // Precarga la revisión publicada verificada en paralelo con GeoJSON y Google Maps
   React.useEffect(() => {
@@ -185,10 +227,12 @@ const SmartQuoter = ({ lang }) => {
         const p = fromAc.current.getPlace();
         if (!p.geometry) return;
         const lat = p.geometry.location.lat(), lng = p.geometry.location.lng();
+        const label = p.name || p.formatted_address;
+        const zone = detectZone(lat, lng, geojson);
+        invalidateQuote({ fromVal: label, fromZone: zone });
         setFromCoords({ lat, lng });
-        setFromVal(p.name || p.formatted_address);
-        setFromZone(detectZone(lat, lng, geojson));
-        setResult(null);
+        setFromVal(label);
+        setFromZone(zone);
 
         // Sesgo contextual: Priorizar lugares a 50km del origen para el destino
         if (toAc.current && window.google?.maps?.Circle) {
@@ -205,10 +249,12 @@ const SmartQuoter = ({ lang }) => {
         const p = toAc.current.getPlace();
         if (!p.geometry) return;
         const lat = p.geometry.location.lat(), lng = p.geometry.location.lng();
+        const label = p.name || p.formatted_address;
+        const zone = detectZone(lat, lng, geojson);
+        invalidateQuote({ toVal: label, toZone: zone });
         setToCoords({ lat, lng });
-        setToVal(p.name || p.formatted_address);
-        setToZone(detectZone(lat, lng, geojson));
-        setResult(null);
+        setToVal(label);
+        setToZone(zone);
 
         // Sesgo contextual: Priorizar lugares a 50km del destino para el origen
         if (fromAc.current && window.google?.maps?.Circle) {
@@ -220,18 +266,34 @@ const SmartQuoter = ({ lang }) => {
     }
   }, [mapsReady, geojson]);
 
-  const openWA = (msg) => window.open(`https://wa.me/${WA}?text=${encodeURIComponent(msg)}`, '_blank');
+  const buildWAUrl = (msg) => `https://wa.me/${WA}?text=${encodeURIComponent(msg)}`;
+  const openWA = (msg) => window.open(buildWAUrl(msg), '_blank');
+
+  const buildAssistedUrl = (snap) => {
+    const src = snap || { fromLabel: fromVal, toLabel: toVal, pax, roundTrip, date };
+    const trip = src.roundTrip ? (lang === 'es' ? 'ida y vuelta' : 'round trip') : (lang === 'es' ? 'solo ida' : 'one way');
+    const tripDate = date || src.date || (lang === 'es' ? '(por definir)' : '(TBD)');
+    const msg = lang === 'es'
+      ? `Hola OnRoute! Solicito cotización asistida para un traslado:\nDesde: ${src.fromLabel}\nHasta: ${src.toLabel}\nFecha: ${tripDate}\nPasajeros: ${src.pax}\nViaje: ${trip}`
+      : `Hi OnRoute! I need an assisted transfer quote:\nFrom: ${src.fromLabel}\nTo: ${src.toLabel}\nDate: ${tripDate}\nPassengers: ${src.pax}\nTrip: ${trip}`;
+    return buildWAUrl(msg);
+  };
 
   const openAssistedQuote = () => {
-    const trip = roundTrip ? (lang === 'es' ? 'ida y vuelta' : 'round trip') : (lang === 'es' ? 'solo ida' : 'one way');
-    openWA(
-      lang === 'es'
-        ? `Hola OnRoute! Solicito cotización asistida para un traslado:\nDesde: ${fromVal}\nHasta: ${toVal}\nFecha: ${date || '(por definir)'}\nPasajeros: ${pax}\nViaje: ${trip}`
-        : `Hi OnRoute! I need an assisted transfer quote:\nFrom: ${fromVal}\nTo: ${toVal}\nDate: ${date || '(TBD)'}\nPassengers: ${pax}\nTrip: ${trip}`
-    );
+    window.open(buildAssistedUrl(result), '_blank');
+  };
+
+  const buildBookUrl = (res) => {
+    if (!res || res.assisted || res.error) return '';
+    const cur = lang === 'es' ? `${formatMXNPrice(res.priceMXN)} MXN` : `$${res.priceUSD} USD`;
+    const trip = res.roundTrip ? (lang === 'es' ? 'ida y vuelta' : 'round trip') : (lang === 'es' ? 'solo ida' : 'one way');
+    const tripDate = date || res.date || '(por definir)';
+    const msg = `Hola OnRoute! Quiero reservar un traslado:\nDesde: ${res.fromLabel}\nHasta: ${res.toLabel}\nFecha: ${tripDate}\nPasajeros: ${res.pax}\nViaje: ${trip}\nCotización: ${cur}`;
+    return buildWAUrl(msg);
   };
 
   const handleQuote = async () => {
+    setNeedsRecalc(false);
     if (pax > 4) {
       openWA(`Hola OnRoute! Necesito cotizar un traslado para ${pax} personas${fromVal ? ' desde ' + fromVal : ''}${toVal ? ' hasta ' + toVal : ''}${date ? ' el ' + date : ''}.`);
       return;
@@ -240,12 +302,23 @@ const SmartQuoter = ({ lang }) => {
       setResult({ error: lang === 'es' ? 'Selecciona ambos puntos usando las sugerencias del buscador.' : 'Please select both locations from the suggestions.' });
       return;
     }
+
+    const snap = {
+      fromVal,
+      toVal,
+      fromZone,
+      toZone,
+      pax,
+      roundTrip,
+      date,
+      tripKey: makeTripKey(fromZone, toZone, fromVal, toVal, pax, roundTrip),
+    };
+
     setLoading(true);
     setResult(null);
 
-    const fz = fromZone, tz = toZone;
-    if (!fz || !tz) {
-      openWA(`Hola OnRoute! Necesito cotizar un traslado desde ${fromVal} hasta ${toVal}${date ? ' el ' + date : ''}. Pasajeros: ${pax}.`);
+    if (!snap.fromZone || !snap.toZone) {
+      openWA(`Hola OnRoute! Necesito cotizar un traslado desde ${snap.fromVal} hasta ${snap.toVal}${snap.date ? ' el ' + snap.date : ''}. Pasajeros: ${snap.pax}.`);
       setLoading(false);
       return;
     }
@@ -253,7 +326,8 @@ const SmartQuoter = ({ lang }) => {
     const seq = ++quoteSeqRef.current;
     const ratesApi = window.OnRoutePublishedRates;
     const ratesState = ratesApi ? await ratesApi.load(true) : { verified: false };
-    if (seq !== quoteSeqRef.current) return;
+    // Descartar respuesta si el usuario cambió origen, destino, pasajeros o modalidad mientras esperaba.
+    if (seq !== quoteSeqRef.current || tripRef.current.tripKey !== snap.tripKey) return;
 
     // Regla crítica: si no se puede verificar una revisión vigente en BD, derivar a cotización asistida
     // y nunca mostrar un precio antiguo en caché/estático.
@@ -261,6 +335,12 @@ const SmartQuoter = ({ lang }) => {
       setResult({
         assisted: true,
         reason: 'unverified',
+        fromLabel: snap.fromVal,
+        toLabel: snap.toVal,
+        pax: snap.pax,
+        roundTrip: snap.roundTrip,
+        date: snap.date,
+        tripKey: snap.tripKey,
         message: lang === 'es'
           ? 'No pudimos verificar las tarifas vigentes en este momento. Para garantizarte el precio actualizado, cotiza directamente con un asesor por WhatsApp.'
           : 'We could not verify live published rates right now. To guarantee an up-to-date fare, please request an assisted quote via WhatsApp.',
@@ -269,7 +349,7 @@ const SmartQuoter = ({ lang }) => {
       return;
     }
 
-    const quote = ratesApi.quoteRoute(fz, tz);
+    const quote = ratesApi.quoteRoute(snap.fromZone, snap.toZone);
     if (!quote.quotable) {
       if (quote.reason === 'below_outside_minimum') {
         const minFormatted = formatMXNPrice(quote.minimumOutsideMxn);
@@ -282,6 +362,12 @@ const SmartQuoter = ({ lang }) => {
         setResult({
           assisted: true,
           reason: 'unavailable',
+          fromLabel: snap.fromVal,
+          toLabel: snap.toVal,
+          pax: snap.pax,
+          roundTrip: snap.roundTrip,
+          date: snap.date,
+          tripKey: snap.tripKey,
           message: lang === 'es'
             ? 'Esta ruta requiere cotización asistida. Escríbenos por WhatsApp para confirmarte disponibilidad y tarifa.'
             : 'This route requires an assisted quote. Message us on WhatsApp to confirm availability and fare.',
@@ -291,14 +377,18 @@ const SmartQuoter = ({ lang }) => {
       return;
     }
 
-    const total = roundTrip ? roundTripMXN(quote.priceMXN) : quote.priceMXN;
+    const total = snap.roundTrip ? roundTripMXN(quote.priceMXN) : quote.priceMXN;
     setResult({
       priceMXN: total,
       priceUSD: toUSD(total),
-      fromZone: fz,
-      toZone: tz,
-      roundTrip,
-      pax,
+      fromZone: snap.fromZone,
+      toZone: snap.toZone,
+      fromLabel: snap.fromVal,
+      toLabel: snap.toVal,
+      roundTrip: snap.roundTrip,
+      pax: snap.pax,
+      date: snap.date,
+      tripKey: snap.tripKey,
       ratesVersion: quote.version,
     });
     setLoading(false);
@@ -306,9 +396,13 @@ const SmartQuoter = ({ lang }) => {
 
   const handleBook = () => {
     if (!result || result.assisted || result.error) return;
-    const cur = lang === 'es' ? `${formatMXNPrice(result.priceMXN)} MXN` : `$${result.priceUSD} USD`;
-    const trip = result.roundTrip ? (lang === 'es' ? 'ida y vuelta' : 'round trip') : (lang === 'es' ? 'solo ida' : 'one way');
-    openWA(`Hola OnRoute! Quiero reservar un traslado:\nDesde: ${fromVal}\nHasta: ${toVal}\nFecha: ${date || '(por definir)'}\nPasajeros: ${pax}\nViaje: ${trip}\nCotización: ${cur}`);
+    // Garantizar que el botón Reservar corresponde exactamente al viaje vigente del formulario.
+    if (result.tripKey !== tripRef.current.tripKey) {
+      invalidateQuote();
+      return;
+    }
+    const url = buildBookUrl(result);
+    if (url) window.open(url, '_blank');
   };
 
   const L = {
@@ -422,11 +516,18 @@ const SmartQuoter = ({ lang }) => {
             <span style={iconWrap()}><window.Icon name="plane" size={14} stroke={2} /></span>
             <input
               ref={fromRef}
+              data-quoter-field="from"
               type="text"
               placeholder={mapsReady ? t.fromPh : t.mapsLoading}
               disabled={!mapsReady}
               style={inputStyle}
-              onChange={e => { setFromVal(e.target.value); setFromZone(null); setResult(null); }}
+              onChange={e => {
+                const v = e.target.value;
+                invalidateQuote({ fromVal: v, fromZone: null });
+                setFromVal(v);
+                setFromZone(null);
+                setFromCoords(null);
+              }}
             />
           </div>
           {fromZone && (
@@ -444,11 +545,18 @@ const SmartQuoter = ({ lang }) => {
             <span style={iconWrap()}><window.Icon name="pin" size={14} stroke={2} /></span>
             <input
               ref={toRef}
+              data-quoter-field="to"
               type="text"
               placeholder={mapsReady ? t.toPh : t.mapsLoading}
               disabled={!mapsReady}
               style={inputStyle}
-              onChange={e => { setToVal(e.target.value); setToZone(null); setResult(null); }}
+              onChange={e => {
+                const v = e.target.value;
+                invalidateQuote({ toVal: v, toZone: null });
+                setToVal(v);
+                setToZone(null);
+                setToCoords(null);
+              }}
             />
           </div>
           {toZone && (
@@ -482,8 +590,12 @@ const SmartQuoter = ({ lang }) => {
               <div style={{ padding: '0 0 0 14px', display: 'flex', alignItems: 'center', color: accent }}>
                 <window.Icon name="users" size={14} stroke={2} />
               </div>
-              <input type="number" min={1} max={20} value={pax}
-                onChange={e => { setPax(parseInt(e.target.value) || 1); setResult(null); }}
+              <input data-quoter-field="pax" type="number" min={1} max={20} value={pax}
+                onChange={e => {
+                  const nextPax = parseInt(e.target.value) || 1;
+                  invalidateQuote({ pax: nextPax });
+                  setPax(nextPax);
+                }}
                 style={{ 
                   flex: 1, border: 'none', background: 'transparent', outline: 'none',
                   padding: '11px 14px 11px 10px', fontSize: 14, fontFamily: 'Inter, sans-serif', color: '#0a0a0a',
@@ -494,8 +606,24 @@ const SmartQuoter = ({ lang }) => {
         </div>
 
         {/* Ida y vuelta (Custom Checkbox) */}
-        <div 
-          onClick={() => { setRoundTrip(!roundTrip); setResult(null); }}
+        <div
+          data-quoter-field="roundtrip"
+          role="checkbox"
+          aria-checked={roundTrip}
+          tabIndex={0}
+          onClick={() => {
+            const nextRT = !roundTrip;
+            invalidateQuote({ roundTrip: nextRT });
+            setRoundTrip(nextRT);
+          }}
+          onKeyDown={e => {
+            if (e.key === ' ' || e.key === 'Enter') {
+              e.preventDefault();
+              const nextRT = !roundTrip;
+              invalidateQuote({ roundTrip: nextRT });
+              setRoundTrip(nextRT);
+            }
+          }}
           style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: 13, marginBottom: 16, userSelect: 'none' }}
         >
           <div style={{ 
@@ -510,6 +638,15 @@ const SmartQuoter = ({ lang }) => {
           </div>
           <span style={{ fontWeight: 600, color: '#0a0a0a' }}>{t.round}</span>
         </div>
+
+        {/* Aviso de recálculo cuando cambió el viaje después de mostrar una tarifa */}
+        {needsRecalc && !result && !loading && (
+          <div data-quoter-recalc="true" style={{ background: 'rgba(10,31,18,0.06)', borderRadius: 10, padding: '9px 12px', fontSize: 12, color: dark, marginBottom: 14, fontWeight: 600 }}>
+            {lang === 'es'
+              ? 'Cambiaste los datos del viaje. Pulsa «Cotizar ahora» para calcular la nueva tarifa.'
+              : 'Trip details changed. Click "Get a quote" to calculate the updated fare.'}
+          </div>
+        )}
 
         {/* Alerta error */}
         {result?.error && (
@@ -527,7 +664,7 @@ const SmartQuoter = ({ lang }) => {
             <div style={{ fontSize: 12.5, color: 'rgba(10,10,10,0.72)', lineHeight: 1.5, marginBottom: 12 }}>
               {result.message}
             </div>
-            <button onClick={openAssistedQuote} style={{
+            <button data-quoter-assisted-btn="true" data-whatsapp-url={buildAssistedUrl(result)} onClick={openAssistedQuote} style={{
               width: '100%', background: '#25D366', color: '#fff', border: 'none', borderRadius: 10,
               padding: '12px 0', fontWeight: 700, fontSize: 13.5, cursor: 'pointer',
               fontFamily: 'Inter, sans-serif', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
@@ -539,27 +676,27 @@ const SmartQuoter = ({ lang }) => {
         )}
 
         {/* Resultado */}
-        {result && !result.error && !result.assisted && (
-          <div style={{
+        {result && !result.error && !result.assisted && result.tripKey === currentTripKey && (
+          <div data-quote-result="true" data-quote-price-mxn={String(result.priceMXN)} data-quote-trip={result.roundTrip ? 'roundtrip' : 'oneway'} style={{
             background: `linear-gradient(135deg, ${dark} 0%, #1a4028 100%)`,
             borderRadius: 14, padding: 20, marginBottom: 16, color: '#fff',
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12, gap: 8 }}>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 10, opacity: 0.6, marginBottom: 3, textTransform: 'uppercase', letterSpacing: 0.8 }}>{t.fromZoneLabel}</div>
-                <div style={{ fontWeight: 700, fontSize: 12, lineHeight: 1.3 }}>{formatLocationName(fromVal)}</div>
+                <div style={{ fontWeight: 700, fontSize: 12, lineHeight: 1.3 }}>{formatLocationName(result.fromLabel)}</div>
               </div>
               <window.Icon name="arrowRight" size={16} stroke={2} />
               <div style={{ flex: 1, textAlign: 'right' }}>
                 <div style={{ fontSize: 10, opacity: 0.6, marginBottom: 3, textTransform: 'uppercase', letterSpacing: 0.8 }}>{t.toZoneLabel}</div>
-                <div style={{ fontWeight: 700, fontSize: 12, lineHeight: 1.3 }}>{formatLocationName(toVal)}</div>
+                <div style={{ fontWeight: 700, fontSize: 12, lineHeight: 1.3 }}>{formatLocationName(result.toLabel)}</div>
               </div>
             </div>
             <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 14 }}>
               <div style={{ fontSize: 10, opacity: 0.6, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 4 }}>
                 {t.priceLabel} {result.roundTrip ? '· Ida y vuelta' : '· Solo ida'}
               </div>
-              <div style={{ fontSize: 30, fontWeight: 800, fontFamily: 'Archivo, sans-serif', letterSpacing: -1, lineHeight: 1 }}>
+              <div data-quote-price-display="true" style={{ fontSize: 30, fontWeight: 800, fontFamily: 'Archivo, sans-serif', letterSpacing: -1, lineHeight: 1 }}>
                 {lang === 'es'
                   ? `${formatMXNPrice(result.priceMXN)} MXN`
                   : `$${result.priceUSD} USD`}
@@ -571,7 +708,7 @@ const SmartQuoter = ({ lang }) => {
                 {' · '}{t.perVehicle}
               </div>
             </div>
-            <button onClick={handleBook} style={{
+            <button data-quoter-book-btn="true" data-whatsapp-url={buildBookUrl(result)} onClick={handleBook} style={{
               marginTop: 14, width: '100%', background: '#25D366',
               color: '#fff', border: 'none', borderRadius: 10,
               padding: '13px 0', fontWeight: 700, fontSize: 14,
@@ -593,7 +730,7 @@ const SmartQuoter = ({ lang }) => {
 
         {/* CTA + Badge anclados al fondo para equilibrar altura con el hero */}
         <div style={{ marginTop: 'auto', paddingTop: 6 }}>
-          <button onClick={handleQuote} disabled={loading} style={{
+          <button data-quoter-submit="true" onClick={handleQuote} disabled={loading} style={{
             width: '100%', background: loading ? 'rgba(10,10,10,0.35)' : dark,
             color: '#fff', border: 'none', borderRadius: 12,
             padding: '15px 0', fontWeight: 700, fontSize: 16,
