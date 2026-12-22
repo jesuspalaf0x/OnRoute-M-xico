@@ -92,7 +92,7 @@ cat > "$WP_ROOT/step1-check.html" <<'HTML'
 <!doctype html><html><head><meta charset="utf-8"><script src="/shared/price-matrix.js"></script></head><body>step1</body></html>
 HTML
 cat > "$WP_ROOT/step2-check.html" <<'HTML'
-<!doctype html><html><head><meta charset="utf-8"><script>window.TIPO_CAMBIO_MXN_USD=17.50;</script><script src="/shared/fx.js"></script><script src="/shared/published-rates.js"></script></head><body>step2</body></html>
+<!doctype html><html><head><meta charset="utf-8"><script>window.TIPO_CAMBIO_MXN_USD=17.50;</script><script src="/shared/fx.v2.js"></script><script src="/shared/published-rates.v2.js"></script></head><body>step2</body></html>
 HTML
 
 # Instalar WordPress, activar el plugin e importar v1 (Paso 1 completado)

@@ -422,8 +422,8 @@ async function run() {
       await fetch(window.ONROUTE_TR_CONFIG.restBase + '/admin/revisions/' + v1.id + '/restore-draft', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': window.ONROUTE_TR_CONFIG.nonce }, body: '{}' });
     })()`);
 
-    // ── PRUEBA 6 (Paso 2): Desplegar frontend conectado a WordPress, verificar $900, cruzar $1,400, publicar y revertir a v1 conservando borrador ──
-    for (const rel of ['shared/published-rates.js', 'shared/fx.js', 'shared/quoter.jsx', 'variations/v3-dense.jsx', 'index.html']) {
+    // ── PRUEBA 6 (Paso 2): Desplegar recursos v2 en rutas distintas + index.html al final, verificar $900, cruzar $1,400, publicar y revertir a v1 conservando borrador ──
+    for (const rel of ['shared/published-rates.v2.js', 'shared/fx.v2.js', 'shared/quoter.v2.jsx', 'variations/v3-dense.v2.jsx', 'index.html']) {
       fs.copyFileSync(path.join(REPO_ROOT, rel), path.join(WP_ROOT, rel));
     }
 

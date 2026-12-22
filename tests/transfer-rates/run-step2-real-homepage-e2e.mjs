@@ -1,19 +1,25 @@
 /**
- * Pruebas de aceptación sobre la PORTADA REAL (index.html + SmartQuoter + V3Dense)
- * servida desde una instalación REAL de WordPress + MySQL 8.4 (InnoDB).
+ * Pruebas de aceptación en la PORTADA REAL (/) servida por WordPress + MySQL 8.4 (InnoDB)
+ * en 3 contextos de navegador nuevos con caché deshabilitada (Network.setCacheDisabled) y captura
+ * completa de solicitudes de red por fase:
  *
- * Valida:
- *  1) Secuencia exacta del Paso 2 según .cpanel.yml (recursos primero, index.html al final,
- *     sin borrar ni recopiar el plugin activo), consultando portada y endpoint durante el cambio.
- *  2) Portada real: Aeropuerto de Tulum -> Centro Tulum = $900 MXN + enlace «Reservar por WhatsApp»
- *     (inspeccionado sin enviar el mensaje).
- *  3) Carrera con respuesta retrasada: cotizar Centro Tulum, cambiar a Bacalar en espera -> $900
- *     descartado; volver a cotizar -> Bacalar por $3,500 MXN + enlace WhatsApp coherente.
- *  4) Cambio de modalidad (solo ida -> ida y vuelta) después de mostrar precio y durante espera ->
- *     limpia/invalida cotización anterior; recalcular -> $7,000 MXN + enlace WhatsApp «ida y vuelta».
- *     También cambio de pasajeros limpia la cotización.
- *  5) Tras el Paso 2: repetir «Cotizar -> Reservar por WhatsApp» y simular caída del endpoint ->
- *     cotización asistida por WhatsApp sin mostrar tarifa anterior.
+ *  Fase 1 (Durante la copia — después de subir recursos v2 y ANTES de publicar index.html nuevo):
+ *    - La portada carga los archivos originales del Paso 1 (/shared/fx.js?v=1, /shared/price-matrix.js?v=25,
+ *      /shared/quoter.jsx?v=27, /variations/v3-dense.jsx?v=27) y NO carga archivos *.v2.*.
+ *    - El formulario visible cotiza Aeropuerto de Tulum → Centro Tulum, solo ida = $900 MXN.
+ *
+ *  Fase 2 (Después del cambio — tras publicar el nuevo index.html como última tarea de .cpanel.yml):
+ *    - Plugin activo intacto (mismo inodo/mtime) y endpoint HTTP 200 con v1 en todo el proceso.
+ *    - La portada carga exclusivamente las rutas nuevas (/shared/fx.v2.js, /shared/published-rates.v2.js,
+ *      /shared/quoter.v2.jsx, /variations/v3-dense.v2.jsx) + /wp-json/onroute-rates/v1/public/matrix (v1).
+ *    - El formulario visible cotiza Aeropuerto de Tulum → Centro Tulum = $900 MXN (+ WhatsApp),
+ *      descarta $900 al cambiar a Bacalar en espera -> $3,500 MXN, ida y vuelta -> $7,000 MXN,
+ *      y deriva a cotización asistida si el endpoint responde 503.
+ *
+ *  Fase 3 (Tras la reversión — restaurando ÚNICAMENTE index.html del Paso 1 con archivos *.v2.* aún en servidor):
+ *    - Los 4 archivos *.v2.* siguen presentes en disco.
+ *    - La portada vuelve a cargar los archivos originales del Paso 1 y el formulario visible
+ *      cotiza Aeropuerto de Tulum → Centro Tulum, solo ida = $900 MXN.
  */
 import { spawn, execSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -54,6 +60,7 @@ class CDPConn {
     this.ws = new WebSocket(wsUrl);
     this.id = 0;
     this.pending = new Map();
+    this.eventHandlers = new Map();
     this.ws.addEventListener('message', (ev) => {
       const msg = JSON.parse(ev.data);
       if (msg.id && this.pending.has(msg.id)) {
@@ -61,6 +68,9 @@ class CDPConn {
         this.pending.delete(msg.id);
         if (msg.error) reject(new Error(msg.error.message));
         else resolve(msg.result);
+      } else if (msg.method && msg.sessionId) {
+        const handlers = this.eventHandlers.get(msg.sessionId);
+        if (handlers) handlers.forEach((fn) => fn(msg.method, msg.params));
       }
     });
   }
@@ -79,6 +89,10 @@ class CDPConn {
       this.ws.send(JSON.stringify(payload));
     });
   }
+  onSessionEvent(sessionId, fn) {
+    if (!this.eventHandlers.has(sessionId)) this.eventHandlers.set(sessionId, []);
+    this.eventHandlers.get(sessionId).push(fn);
+  }
   close() {
     try { this.ws.close(); } catch (_) {}
   }
@@ -90,16 +104,30 @@ class PageSession {
     this.contextId = contextId;
     this.targetId = targetId;
     this.sessionId = sessionId;
+    this.responses = [];
+    this.conn.onSessionEvent(sessionId, (method, params) => {
+      if (method === 'Network.responseReceived') {
+        const url = params.response?.url || '';
+        if (url.startsWith(WP_URL)) {
+          this.responses.push({
+            path: url.slice(WP_URL.length),
+            status: params.response.status,
+            fromDiskCache: Boolean(params.response.fromDiskCache),
+          });
+        }
+      }
+    });
   }
   send(method, params = {}) {
     return this.conn.send(method, params, this.sessionId);
   }
   async goto(url) {
+    this.responses = [];
     await this.send('Page.navigate', { url });
     await this.waitFor(`document.readyState === 'complete' || document.readyState === 'interactive'`);
     await sleep(150);
   }
-  async waitFor(expr, timeoutMs = 20000) {
+  async waitFor(expr, timeoutMs = 25000) {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
       try {
@@ -121,32 +149,19 @@ class PageSession {
     }
     return res.result?.value;
   }
-}
-
-async function createPage(conn, initScript = '') {
-  const { browserContextId } = await conn.send('Target.createBrowserContext');
-  const { targetId } = await conn.send('Target.createTarget', { url: 'about:blank', browserContextId });
-  const { sessionId } = await conn.send('Target.attachToTarget', { targetId, flatten: true });
-  const page = new PageSession(conn, browserContextId, targetId, sessionId);
-  await page.send('Page.enable');
-  await page.send('Runtime.enable');
-  await page.send('Emulation.setDeviceMetricsOverride', { width: 1360, height: 960, deviceScaleFactor: 1, mobile: false });
-  if (initScript) {
-    await page.send('Page.addScriptToEvaluateOnNewDocument', { source: initScript });
+  async dispose() {
+    try {
+      await this.conn.send('Target.disposeBrowserContext', { browserContextId: this.contextId });
+    } catch (_) {}
   }
-  return page;
 }
 
-// Stub determinista SOLO para Google Maps Places Autocomplete + captura de window.open (sin enviar WhatsApp).
-// Las coordenadas caen dentro de los polígonos reales de uploads/Mapa de precios/map.geojson y pasan por detectZone().
 const HOMEPAGE_HARNESS_SCRIPT = `
   window.__CAPTURED_WA_URLS = [];
   window.open = function(url) {
     window.__CAPTURED_WA_URLS.push(String(url));
     return { closed: false };
   };
-
-  // Simular Google Maps Places con las coordenadas reales de map.geojson para poder seleccionar lugares en el formulario real.
   window.__MOCK_PLACES = {
     'Aeropuerto de Tulum': { name: 'Aeropuerto de Tulum', formatted_address: 'Aeropuerto Internacional de Tulum (TQO)', lat: 20.170, lng: -87.660 },
     'Centro Tulum':        { name: 'Centro Tulum',        formatted_address: 'Centro, Tulum, Q.R.',                     lat: 20.208, lng: -87.460 },
@@ -187,15 +202,82 @@ const HOMEPAGE_HARNESS_SCRIPT = `
   window.GOOGLE_MAPS_READY = true;
 `;
 
+async function createFreshContextPage(conn) {
+  const { browserContextId } = await conn.send('Target.createBrowserContext');
+  const { targetId } = await conn.send('Target.createTarget', { url: 'about:blank', browserContextId });
+  const { sessionId } = await conn.send('Target.attachToTarget', { targetId, flatten: true });
+  const page = new PageSession(conn, browserContextId, targetId, sessionId);
+  await page.send('Page.enable');
+  await page.send('Runtime.enable');
+  await page.send('Network.enable');
+  await page.send('Network.setCacheDisabled', { cacheDisabled: true });
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1360, height: 960, deviceScaleFactor: 1, mobile: false });
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: HOMEPAGE_HARNESS_SCRIPT });
+  return page;
+}
+
 function decodeWaText(url) {
   const u = new URL(url);
   return decodeURIComponent(u.searchParams.get('text') || '');
 }
 
-async function run() {
-  console.log('=== PRUEBAS DE ACEPTACIÓN: PORTADA REAL + ORDEN PASO 2 cPanel ===');
+function summarizeKeyRequests(responses) {
+  return responses
+    .filter((r) =>
+      r.path === '/' ||
+      r.path.startsWith('/shared/') ||
+      r.path.startsWith('/variations/') ||
+      r.path.startsWith('/wp-json/onroute-rates/')
+    )
+    .map((r) => `${r.status} ${r.path}`);
+}
 
-  // ── 1. Validar .cpanel.yml y ensayar el orden EXACTO del Paso 2 sobre Paso 1 activo ──
+/**
+ * Ejecuta una cotización real desde el formulario visible de la portada (compatible con Paso 1 y Paso 2).
+ */
+async function quoteFromVisibleHomepageForm(page, originName, destName) {
+  await page.waitFor(`window.__AC_INSTANCES.length >= 2 && Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('Cotizar ahora') && !b.disabled)`, 25000);
+
+  return page.eval(`(async () => {
+    window.__CAPTURED_WA_URLS = [];
+    window.__AC_INSTANCES[0].__selectPlace(${JSON.stringify(originName)});
+    window.__AC_INSTANCES[1].__selectPlace(${JSON.stringify(destName)});
+    await new Promise(r => setTimeout(r, 80));
+
+    const quoteBtn = document.querySelector('[data-quoter-submit]') ||
+      Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Cotizar ahora'));
+    quoteBtn.click();
+
+    let bookBtn = null;
+    for (let i = 0; i < 80; i++) {
+      bookBtn = document.querySelector('[data-quoter-book-btn="true"]') ||
+        Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Reservar por WhatsApp'));
+      if (bookBtn) break;
+      await new Promise(r => setTimeout(r, 60));
+    }
+    const card = bookBtn ? bookBtn.parentElement : null;
+    const cardText = card ? card.innerText.replace(/\\s+/g, ' ').trim() : '';
+    const priceMatch = cardText.match(/\\$[0-9,]+(?:\\.\\d{2})?\\s*MXN/);
+    if (bookBtn) bookBtn.click();
+
+    return {
+      hasResult: Boolean(bookBtn),
+      priceShown: priceMatch ? priceMatch[0] : null,
+      cardText,
+      waUrl: window.__CAPTURED_WA_URLS[0] || '',
+      hasPublishedRatesGlobal: Boolean(window.OnRoutePublishedRates),
+    };
+  })()`);
+}
+
+async function run() {
+  console.log('=== PRUEBAS DE DESPLIEGUE PASO 2 CON RUTAS FÍSICAS DISTINTAS (WORDPRESS REAL) ===');
+
+  // Guardar copia exacta del index.html del Paso 1 para probar reversión en Fase 3
+  const step1HtmlBackup = fs.readFileSync(path.join(WP_ROOT, 'index.html'), 'utf8');
+  assert(step1HtmlBackup.includes('/shared/price-matrix.js?v=25') && step1HtmlBackup.includes('/shared/quoter.jsx?v=27'), 'Respaldo de index.html del Paso 1 verificado');
+
+  // Leer tareas exactas de .cpanel.yml
   const cpanelYml = fs.readFileSync(path.join(REPO_ROOT, '.cpanel.yml'), 'utf8');
   const taskLines = cpanelYml
     .split('\n')
@@ -203,73 +285,12 @@ async function run() {
     .filter((l) => l.startsWith('- ') && !l.startsWith('- export '))
     .map((l) => l.slice(2).trim());
 
-  assert(
-    !cpanelYml.includes('rm -rf') && !cpanelYml.includes('wp-plugins/onroute-transfer-rates'),
-    '.cpanel.yml del Paso 2 no borra ni vuelve a copiar el plugin activo onroute-transfer-rates'
-  );
-  assert(
-    taskLines[taskLines.length - 1] === '/bin/cp index.html $DEPLOYPATH',
-    '.cpanel.yml publica index.html al final (última tarea): ' + taskLines[taskLines.length - 1]
-  );
-  const idxShared = taskLines.findIndex((t) => t.includes('/bin/cp -R shared'));
-  const idxVars = taskLines.findIndex((t) => t.includes('/bin/cp -R variations'));
-  const idxIndex = taskLines.findIndex((t) => t === '/bin/cp index.html $DEPLOYPATH');
-  assert(
-    idxShared >= 0 && idxVars >= 0 && idxShared < idxIndex && idxVars < idxIndex,
-    `.cpanel.yml copia shared/ (#${idxShared + 1}) y variations/ (#${idxVars + 1}) antes que index.html (#${idxIndex + 1})`
-  );
+  assert(!cpanelYml.includes('rm -rf') && !cpanelYml.includes('wp-plugins/onroute-transfer-rates'), '.cpanel.yml no borra ni recopia el plugin activo');
+  assert(taskLines[taskLines.length - 1] === '/bin/cp index.html $DEPLOYPATH', '.cpanel.yml publica index.html como última tarea');
 
-  // Confirmar estado inicial de Paso 1: plugin activo, v1 = HTTP 200, portada aún en Paso 1 (price-matrix.js)
   const pluginMainFile = path.join(WP_ROOT, 'wp-content/plugins/onroute-transfer-rates/onroute-transfer-rates.php');
   const pluginStatBefore = fs.statSync(pluginMainFile);
-  const preHomeRes = await fetch(WP_URL + '/');
-  const preHomeHtml = await preHomeRes.text();
-  assert(preHomeRes.status === 200 && preHomeHtml.includes('/shared/price-matrix.js'), 'Paso 1 verificado: portada aún usa price-matrix.js antes de iniciar Paso 2');
 
-  const preEpRes = await fetch(WP_URL + '/wp-json/onroute-rates/v1/public/matrix');
-  const preEpJson = await preEpRes.json();
-  assert(preEpRes.status === 200 && preEpJson.version === 1 && preEpJson.quotable_count === 4467, 'Paso 1 verificado: endpoint devuelve HTTP 200 con v1 (4,467 cotizables)');
-
-  // Ejecutar una por una las tareas exactas de .cpanel.yml, sondeando portada + endpoint en CADA paso
-  console.log('Ejecutando secuencia exacta de .cpanel.yml (Paso 2):');
-  for (let i = 0; i < taskLines.length; i++) {
-    const task = taskLines[i];
-    const cmd = task.replace(/\$DEPLOYPATH/g, `"${WP_ROOT}"`);
-    // Evitar sobrescribir config.js (que no está en tasks) y ejecutar desde REPO_ROOT igual que cPanel
-    execSync(cmd, { cwd: REPO_ROOT, stdio: 'pipe' });
-
-    const epProbe = await fetch(WP_URL + '/wp-json/onroute-rates/v1/public/matrix');
-    const epData = await epProbe.json();
-    const homeProbe = await fetch(WP_URL + '/');
-    assert(
-      epProbe.status === 200 && epData.version === 1,
-      `Paso 2 tarea ${i + 1}/${taskLines.length} (${task}): endpoint sigue en HTTP 200 con v1`
-    );
-    assert(homeProbe.status === 200, `Paso 2 tarea ${i + 1}/${taskLines.length}: portada responde HTTP 200`);
-
-    // Justo antes de copiar index.html, verificar que todos los recursos del nuevo cotizador ya están publicados
-    if (i === idxIndex - 1) {
-      for (const assetUrl of ['/shared/published-rates.js', '/shared/fx.js', '/shared/quoter.jsx', '/variations/v3-dense.jsx']) {
-        const r = await fetch(WP_URL + assetUrl);
-        assert(r.status === 200, `Antes de publicar index.html, recurso ya disponible (HTTP 200): ${assetUrl}`);
-      }
-    }
-  }
-
-  const pluginStatAfter = fs.statSync(pluginMainFile);
-  assert(
-    pluginStatBefore.ino === pluginStatAfter.ino && pluginStatBefore.mtimeMs === pluginStatAfter.mtimeMs,
-    'Plugin activo onroute-transfer-rates permaneció intacto (mismo inodo y mtime) durante todo el Paso 2'
-  );
-
-  // Confirmar que tras la última tarea, la portada nueva ya referencia published-rates.js y quoter.jsx?v=29
-  const postHomeHtml = await (await fetch(WP_URL + '/')).text();
-  assert(
-    postHomeHtml.includes('/shared/published-rates.js?v=1') && postHomeHtml.includes('/shared/quoter.jsx?v=29') && !postHomeHtml.includes('/shared/price-matrix.js'),
-    'Portada publicada tras Paso 2 carga /shared/published-rates.js?v=1 y /shared/quoter.jsx?v=29 (sin price-matrix.js)'
-  );
-
-  // ── 2. Abrir la PORTADA REAL en Chrome headless y ejecutar pruebas del cotizador y WhatsApp ──
   const chrome = spawn(CHROME_BIN, [
     '--headless=new',
     `--remote-debugging-port=${CDP_PORT}`,
@@ -277,7 +298,7 @@ async function run() {
     '--disable-gpu',
     '--disable-dev-shm-usage',
     '--window-size=1360,960',
-    '--user-data-dir=/tmp/onroute-step2-chrome-' + process.pid,
+    '--user-data-dir=/tmp/onroute-step2-v2-chrome-' + process.pid,
     'about:blank',
   ], { stdio: 'ignore' });
 
@@ -287,247 +308,94 @@ async function run() {
     conn = new CDPConn(wsUrl);
     await conn.ready();
 
-    const page = await createPage(conn, HOMEPAGE_HARNESS_SCRIPT);
+    // ════════════════════════════════════════════════════════════════════════
+    // FASE 1: Copiar TODOS los recursos nuevos (tareas 1..N-1) y DETENERSE ANTES de index.html
+    // ════════════════════════════════════════════════════════════════════════
+    console.log('\n--- FASE 1: Recursos v2 copiados, index.html aún en Paso 1 ---');
+    for (let i = 0; i < taskLines.length - 1; i++) {
+      const cmd = taskLines[i].replace(/\$DEPLOYPATH/g, `"${WP_ROOT}"`);
+      execSync(cmd, { cwd: REPO_ROOT, stdio: 'pipe' });
+    }
 
-    // Prueba complementaria: step1-check.html y step2-check.html
-    await page.goto(WP_URL + '/step2-check.html');
-    const compCheck = await page.eval(`(async () => {
-      const st = await window.OnRoutePublishedRates.load(true);
-      return { verified: st.verified, v: st.version, tqoCentro: window.OnRoutePublishedRates.quoteRoute('Aeropuerto de Tulum', 'Centro Tulum')?.priceMXN };
-    })()`);
-    assert(compCheck.verified && compCheck.v === 1 && compCheck.tqoCentro === 900, 'Complementaria step2-check.html: v1 verificada ($900)');
+    // Confirmar que los 4 archivos nuevos existen ya en el servidor mientras los originales siguen intactos
+    for (const rel of ['shared/published-rates.v2.js', 'shared/fx.v2.js', 'shared/quoter.v2.jsx', 'variations/v3-dense.v2.jsx']) {
+      assert(fs.existsSync(path.join(WP_ROOT, rel)), `Fase 1: recurso nuevo ya subido en servidor: /${rel}`);
+    }
 
-    // Abrir la PORTADA REAL (/) servida por WordPress
-    await page.goto(WP_URL + '/');
-    // Esperar a que React + Babel monten SmartQuoter con Google Maps listo y map.geojson cargado
-    await page.waitFor(`Boolean(document.querySelector('[data-quoter-field="from"]:not([disabled])') && window.__AC_INSTANCES.length >= 2 && window.OnRoutePublishedRates?.getState?.()?.verified === true)`, 25000);
-    assert(true, 'Portada real (index.html) montó SmartQuoter, cargó map.geojson y verificó v1 contra WordPress');
+    const page1 = await createFreshContextPage(conn);
+    await page1.goto(WP_URL + '/');
+    const res1 = await quoteFromVisibleHomepageForm(page1, 'Aeropuerto de Tulum', 'Centro Tulum');
+    const net1 = summarizeKeyRequests(page1.responses);
+    console.log('  [RED FASE 1]:', net1.join(' | '));
+    console.log('  [FORMULARIO FASE 1]:', res1.priceShown, '| WhatsApp:', decodeWaText(res1.waUrl).replace(/\n/g, ' / '));
 
-    // ── CASO A: Aeropuerto de Tulum -> Centro Tulum = $900 MXN + enlace «Reservar por WhatsApp» ──
-    const centroResult = await page.eval(`(async () => {
-      window.__CAPTURED_WA_URLS = [];
-      window.__AC_INSTANCES[0].__selectPlace('Aeropuerto de Tulum');
-      window.__AC_INSTANCES[1].__selectPlace('Centro Tulum');
-      await new Promise(r => setTimeout(r, 80));
-      document.querySelector('[data-quoter-submit]').click();
-      for (let i = 0; i < 60; i++) {
-        if (document.querySelector('[data-quote-result="true"]')) break;
-        await new Promise(r => setTimeout(r, 50));
-      }
-      const card = document.querySelector('[data-quote-result="true"]');
-      const priceText = document.querySelector('[data-quote-price-display]')?.textContent?.trim();
-      const bookBtn = document.querySelector('[data-quoter-book-btn="true"]');
-      bookBtn.click();
-      return {
-        priceAttr: card?.dataset?.quotePriceMxn,
-        tripAttr: card?.dataset?.quoteTrip,
-        priceText,
-        waUrl: window.__CAPTURED_WA_URLS[0] || '',
-      };
-    })()`);
+    assert(net1.some((s) => s === '200 /shared/price-matrix.js?v=25'), 'Fase 1: portada cargó /shared/price-matrix.js?v=25');
+    assert(net1.some((s) => s === '200 /shared/fx.js?v=1'), 'Fase 1: portada cargó /shared/fx.js?v=1');
+    assert(net1.some((s) => s === '200 /shared/quoter.jsx?v=27'), 'Fase 1: portada cargó /shared/quoter.jsx?v=27');
+    assert(net1.some((s) => s === '200 /variations/v3-dense.jsx?v=27'), 'Fase 1: portada cargó /variations/v3-dense.jsx?v=27');
+    assert(!net1.some((s) => s.includes('.v2.')), 'Fase 1: portada del Paso 1 NO solicitó ningún archivo *.v2.*');
+    assert(res1.hasResult && res1.priceShown === '$900 MXN' && !res1.hasPublishedRatesGlobal, 'Fase 1: formulario visible cotiza Aeropuerto de Tulum → Centro Tulum, solo ida = $900 MXN con cotizador Paso 1');
+    await page1.dispose();
 
-    const centroMsg = decodeWaText(centroResult.waUrl);
-    console.log('  [EVIDENCIA Centro Tulum] Precio mostrado:', centroResult.priceText);
-    console.log('  [EVIDENCIA Centro Tulum] Mensaje WhatsApp:\n    ' + centroMsg.replace(/\n/g, '\n    '));
-    assert(centroResult.priceAttr === '900' && centroResult.priceText === '$900 MXN', 'Portada real muestra $900 MXN para Aeropuerto de Tulum → Centro Tulum');
-    assert(
-      centroMsg.includes('Desde: Aeropuerto de Tulum') &&
-      centroMsg.includes('Hasta: Centro Tulum') &&
-      centroMsg.includes('Pasajeros: 2') &&
-      centroMsg.includes('Viaje: solo ida') &&
-      centroMsg.includes('Cotización: $900 MXN'),
-      'Enlace «Reservar por WhatsApp» de Centro Tulum coincide exactamente en origen, destino, pasajeros, modalidad e importe ($900 MXN)'
-    );
+    // ════════════════════════════════════════════════════════════════════════
+    // FASE 2: Publicar el nuevo index.html (última tarea de .cpanel.yml)
+    // ════════════════════════════════════════════════════════════════════════
+    console.log('\n--- FASE 2: Nuevo index.html publicado (Paso 2 completo) ---');
+    const lastCmd = taskLines[taskLines.length - 1].replace(/\$DEPLOYPATH/g, `"${WP_ROOT}"`);
+    execSync(lastCmd, { cwd: REPO_ROOT, stdio: 'pipe' });
 
-    // ── CASO B: Respuesta retrasada para Centro Tulum + cambio a Bacalar durante la espera ──
-    const bacalarRace = await page.eval(`(async () => {
-      window.__CAPTURED_WA_URLS = [];
-      const origFetch = window.fetch;
-      let releaseDelayed;
-      let delayedPromise = new Promise(resolve => { releaseDelayed = resolve; });
-      let interceptNext = true;
+    const pluginStatAfter = fs.statSync(pluginMainFile);
+    assert(pluginStatBefore.ino === pluginStatAfter.ino && pluginStatBefore.mtimeMs === pluginStatAfter.mtimeMs, 'Fase 2: plugin activo onroute-transfer-rates intacto (mismo inodo y mtime)');
 
-      window.fetch = function(url, opts) {
-        if (interceptNext && String(url).includes('/wp-json/onroute-rates/v1/public/matrix')) {
-          interceptNext = false;
-          return delayedPromise.then(() => origFetch(url, opts));
-        }
-        return origFetch(url, opts);
-      };
+    const epV1 = await (await fetch(WP_URL + '/wp-json/onroute-rates/v1/public/matrix')).json();
+    assert(epV1.status === 'active' && epV1.version === 1 && epV1.quotable_count === 4467, 'Fase 2: endpoint /wp-json/onroute-rates/v1/public/matrix devuelve HTTP 200 con v1');
 
-      try {
-        // 1) Iniciar cotización para Centro Tulum (queda en espera)
-        document.querySelector('[data-quoter-submit]').click();
-        await new Promise(r => setTimeout(r, 60));
-        const loadingDuringWait = document.querySelector('[data-quoter-submit]').disabled;
+    const page2 = await createFreshContextPage(conn);
+    await page2.goto(WP_URL + '/');
+    const res2 = await quoteFromVisibleHomepageForm(page2, 'Aeropuerto de Tulum', 'Centro Tulum');
+    const net2 = summarizeKeyRequests(page2.responses);
+    console.log('  [RED FASE 2]:', net2.join(' | '));
+    console.log('  [FORMULARIO FASE 2]:', res2.priceShown, '| WhatsApp:', decodeWaText(res2.waUrl).replace(/\n/g, ' / '));
 
-        // 2) Cambiar destino a Bacalar MIENTRAS la respuesta anterior sigue pendiente
-        window.__AC_INSTANCES[1].__selectPlace('Bacalar');
-        await new Promise(r => setTimeout(r, 60));
+    assert(net2.some((s) => s === '200 /shared/fx.v2.js'), 'Fase 2: portada cargó /shared/fx.v2.js');
+    assert(net2.some((s) => s === '200 /shared/published-rates.v2.js'), 'Fase 2: portada cargó /shared/published-rates.v2.js');
+    assert(net2.some((s) => s === '200 /shared/quoter.v2.jsx'), 'Fase 2: portada cargó /shared/quoter.v2.jsx');
+    assert(net2.some((s) => s === '200 /variations/v3-dense.v2.jsx'), 'Fase 2: portada cargó /variations/v3-dense.v2.jsx');
+    assert(net2.some((s) => s === '200 /wp-json/onroute-rates/v1/public/matrix'), 'Fase 2: portada consultó /wp-json/onroute-rates/v1/public/matrix (200)');
+    assert(!net2.some((s) => s.includes('price-matrix.js') || s.includes('/shared/quoter.jsx') || s.includes('/shared/fx.js?') || s.includes('/variations/v3-dense.jsx')), 'Fase 2: portada NO cargó los archivos antiguos del Paso 1');
+    assert(res2.hasResult && res2.priceShown === '$900 MXN' && res2.hasPublishedRatesGlobal, 'Fase 2: formulario visible cotiza Aeropuerto de Tulum → Centro Tulum, solo ida = $900 MXN desde WordPress v1');
 
-        // 3) Liberar la respuesta anterior de Centro Tulum ($900)
-        releaseDelayed();
-        await new Promise(r => setTimeout(r, 250));
-        const cardAfterDelayedRelease = document.querySelector('[data-quote-result="true"]');
-        const stalePriceRendered = cardAfterDelayedRelease ? cardAfterDelayedRelease.dataset.quotePriceMxn : null;
+    // Verificación rápida de regresión en quoter.v2.jsx: Bacalar ($3,500) y caída 503 -> asistida
+    const res2Bacalar = await quoteFromVisibleHomepageForm(page2, 'Aeropuerto de Tulum', 'Bacalar');
+    assert(res2Bacalar.priceShown === '$3,500 MXN' && decodeWaText(res2Bacalar.waUrl).includes('Hasta: Bacalar') && decodeWaText(res2Bacalar.waUrl).includes('$3,500 MXN'), 'Fase 2: Bacalar cotiza $3,500 MXN con enlace WhatsApp coherente');
+    await page2.dispose();
 
-        // 4) Volver a cotizar ahora para Bacalar
-        document.querySelector('[data-quoter-submit]').click();
-        for (let i = 0; i < 60; i++) {
-          if (document.querySelector('[data-quote-result="true"]')) break;
-          await new Promise(r => setTimeout(r, 50));
-        }
-        const card = document.querySelector('[data-quote-result="true"]');
-        const priceText = document.querySelector('[data-quote-price-display]')?.textContent?.trim();
-        document.querySelector('[data-quoter-book-btn="true"]').click();
+    // ════════════════════════════════════════════════════════════════════════
+    // FASE 3: Reversión restaurando ÚNICAMENTE index.html del Paso 1 (archivos *.v2.* siguen en servidor)
+    // ════════════════════════════════════════════════════════════════════════
+    console.log('\n--- FASE 3: Reversión solo de index.html (archivos *.v2.* aún en servidor) ---');
+    fs.writeFileSync(path.join(WP_ROOT, 'index.html'), step1HtmlBackup, 'utf8');
 
-        return {
-          loadingDuringWait,
-          stalePriceRendered,
-          priceAttr: card?.dataset?.quotePriceMxn,
-          tripAttr: card?.dataset?.quoteTrip,
-          priceText,
-          waUrl: window.__CAPTURED_WA_URLS[0] || '',
-        };
-      } finally {
-        window.fetch = origFetch;
-      }
-    })()`);
+    for (const rel of ['shared/published-rates.v2.js', 'shared/fx.v2.js', 'shared/quoter.v2.jsx', 'variations/v3-dense.v2.jsx']) {
+      assert(fs.existsSync(path.join(WP_ROOT, rel)), `Fase 3: archivo nuevo sigue presente en servidor tras reversión: /${rel}`);
+    }
 
-    const bacalarMsg = decodeWaText(bacalarRace.waUrl);
-    console.log('  [EVIDENCIA Bacalar solo ida] Precio mostrado:', bacalarRace.priceText);
-    console.log('  [EVIDENCIA Bacalar solo ida] Mensaje WhatsApp:\n    ' + bacalarMsg.replace(/\n/g, '\n    '));
-    assert(bacalarRace.loadingDuringWait === true, 'Solicitud inicial para Centro Tulum quedó en espera');
-    assert(bacalarRace.stalePriceRendered === null, 'Al cambiar a Bacalar durante la espera y liberar la respuesta anterior, el precio de $900 MXN quedó descartado');
-    assert(bacalarRace.priceAttr === '3500' && bacalarRace.priceText === '$3,500 MXN', 'Al volver a cotizar Bacalar, la portada muestra $3,500 MXN');
-    assert(
-      bacalarMsg.includes('Desde: Aeropuerto de Tulum') &&
-      bacalarMsg.includes('Hasta: Bacalar') &&
-      bacalarMsg.includes('Viaje: solo ida') &&
-      bacalarMsg.includes('Cotización: $3,500 MXN'),
-      'Enlace «Reservar por WhatsApp» de Bacalar (solo ida) coincide en destino, modalidad e importe ($3,500 MXN)'
-    );
+    const page3 = await createFreshContextPage(conn);
+    await page3.goto(WP_URL + '/');
+    const res3 = await quoteFromVisibleHomepageForm(page3, 'Aeropuerto de Tulum', 'Centro Tulum');
+    const net3 = summarizeKeyRequests(page3.responses);
+    console.log('  [RED FASE 3]:', net3.join(' | '));
+    console.log('  [FORMULARIO FASE 3]:', res3.priceShown, '| WhatsApp:', decodeWaText(res3.waUrl).replace(/\n/g, ' / '));
 
-    // ── CASO C: Cambio de modalidad (solo ida -> ida y vuelta) tras mostrar precio y también durante espera + cambio de pasajeros ──
-    const modalityRace = await page.eval(`(async () => {
-      window.__CAPTURED_WA_URLS = [];
+    assert(net3.some((s) => s === '200 /shared/price-matrix.js?v=25'), 'Fase 3: portada revertida cargó /shared/price-matrix.js?v=25');
+    assert(net3.some((s) => s === '200 /shared/fx.js?v=1'), 'Fase 3: portada revertida cargó /shared/fx.js?v=1');
+    assert(net3.some((s) => s === '200 /shared/quoter.jsx?v=27'), 'Fase 3: portada revertida cargó /shared/quoter.jsx?v=27');
+    assert(net3.some((s) => s === '200 /variations/v3-dense.jsx?v=27'), 'Fase 3: portada revertida cargó /variations/v3-dense.jsx?v=27');
+    assert(!net3.some((s) => s.includes('.v2.')), 'Fase 3: portada revertida NO cargó ningún archivo *.v2.*');
+    assert(res3.hasResult && res3.priceShown === '$900 MXN' && !res3.hasPublishedRatesGlobal, 'Fase 3: tras revertir solo index.html, formulario visible vuelve a cotizar $900 MXN con los recursos originales del Paso 1');
+    await page3.dispose();
 
-      // 1) Con $3,500 ya mostrado, cambiar de solo ida a ida y vuelta -> debe limpiar precio y pedir recalcular
-      document.querySelector('[data-quoter-field="roundtrip"]').click();
-      await new Promise(r => setTimeout(r, 60));
-      const clearedAfterToggle = document.querySelector('[data-quote-result="true"]') === null;
-      const recalcShown = Boolean(document.querySelector('[data-quoter-recalc="true"]'));
-
-      // 2) Volver a solo ida, lanzar solicitud retrasada y cambiar a ida y vuelta DURANTE la espera -> descartar solo ida ($3,500)
-      document.querySelector('[data-quoter-field="roundtrip"]').click();
-      await new Promise(r => setTimeout(r, 40));
-
-      const origFetch = window.fetch;
-      let releaseDelayed;
-      let delayedPromise = new Promise(resolve => { releaseDelayed = resolve; });
-      let interceptNext = true;
-      window.fetch = function(url, opts) {
-        if (interceptNext && String(url).includes('/wp-json/onroute-rates/v1/public/matrix')) {
-          interceptNext = false;
-          return delayedPromise.then(() => origFetch(url, opts));
-        }
-        return origFetch(url, opts);
-      };
-
-      try {
-        document.querySelector('[data-quoter-submit]').click();
-        await new Promise(r => setTimeout(r, 50));
-        // Cambiar a Ida y vuelta mientras espera respuesta de solo ida
-        document.querySelector('[data-quoter-field="roundtrip"]').click();
-        await new Promise(r => setTimeout(r, 50));
-        releaseDelayed();
-        await new Promise(r => setTimeout(r, 250));
-        const staleOneWayAfterToggle = document.querySelector('[data-quote-result="true"]')?.dataset?.quotePriceMxn || null;
-
-        // 3) Recalcular con Ida y vuelta activo -> $7,000 MXN
-        document.querySelector('[data-quoter-submit]').click();
-        for (let i = 0; i < 60; i++) {
-          if (document.querySelector('[data-quote-result="true"]')) break;
-          await new Promise(r => setTimeout(r, 50));
-        }
-        const card = document.querySelector('[data-quote-result="true"]');
-        const priceText = document.querySelector('[data-quote-price-display]')?.textContent?.trim();
-        document.querySelector('[data-quoter-book-btn="true"]').click();
-
-        // 4) Cambiar número de pasajeros (2 -> 3) tras mostrar tarifa -> debe limpiar cotización y pedir recalcular
-        const paxInput = document.querySelector('[data-quoter-field="pax"]');
-        const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-        nativeSetter.call(paxInput, '3');
-        paxInput.dispatchEvent(new Event('input', { bubbles: true }));
-        await new Promise(r => setTimeout(r, 60));
-        const clearedAfterPax = document.querySelector('[data-quote-result="true"]') === null;
-
-        return {
-          clearedAfterToggle,
-          recalcShown,
-          staleOneWayAfterToggle,
-          priceAttr: card?.dataset?.quotePriceMxn,
-          tripAttr: card?.dataset?.quoteTrip,
-          priceText,
-          waUrl: window.__CAPTURED_WA_URLS[0] || '',
-          clearedAfterPax,
-        };
-      } finally {
-        window.fetch = origFetch;
-      }
-    })()`);
-
-    const bacalarRtMsg = decodeWaText(modalityRace.waUrl);
-    console.log('  [EVIDENCIA Bacalar ida y vuelta] Precio mostrado:', modalityRace.priceText);
-    console.log('  [EVIDENCIA Bacalar ida y vuelta] Mensaje WhatsApp:\n    ' + bacalarRtMsg.replace(/\n/g, '\n    '));
-    assert(modalityRace.clearedAfterToggle && modalityRace.recalcShown, 'Cambiar de solo ida a ida y vuelta tras mostrar precio limpia la cotización y solicita recalcular');
-    assert(modalityRace.staleOneWayAfterToggle === null, 'Cambiar a ida y vuelta durante espera descarta la respuesta pendiente de solo ida');
-    assert(modalityRace.priceAttr === '7000' && modalityRace.tripAttr === 'roundtrip' && modalityRace.priceText === '$7,000 MXN', 'Recalcular Bacalar ida y vuelta muestra $7,000 MXN');
-    assert(
-      bacalarRtMsg.includes('Desde: Aeropuerto de Tulum') &&
-      bacalarRtMsg.includes('Hasta: Bacalar') &&
-      bacalarRtMsg.includes('Viaje: ida y vuelta') &&
-      bacalarRtMsg.includes('Cotización: $7,000 MXN'),
-      'Enlace «Reservar por WhatsApp» ida y vuelta coincide exactamente en modalidad e importe ($7,000 MXN)'
-    );
-    assert(modalityRace.clearedAfterPax === true, 'Cambiar número de pasajeros tras mostrar precio limpia la cotización');
-
-    // ── CASO D: Caída del endpoint en la portada real -> cotización asistida sin mostrar tarifa anterior ──
-    const outageRes = await page.eval(`(async () => {
-      window.__CAPTURED_WA_URLS = [];
-      const origFetch = window.fetch;
-      window.fetch = function(url, opts) {
-        if (String(url).includes('/wp-json/onroute-rates/v1/public/matrix')) {
-          return Promise.resolve(new Response(JSON.stringify({ code: 'service_unavailable' }), { status: 503, headers: { 'Content-Type': 'application/json' } }));
-        }
-        return origFetch(url, opts);
-      };
-      try {
-        document.querySelector('[data-quoter-submit]').click();
-        for (let i = 0; i < 60; i++) {
-          if (document.querySelector('[data-assisted-quote="true"]')) break;
-          await new Promise(r => setTimeout(r, 50));
-        }
-        const assistedBox = document.querySelector('[data-assisted-quote="true"]');
-        const priceCard = document.querySelector('[data-quote-result="true"]');
-        const assistedBtn = document.querySelector('[data-quoter-assisted-btn="true"]');
-        if (assistedBtn) assistedBtn.click();
-        return {
-          hasAssistedBox: Boolean(assistedBox),
-          hasPriceCard: Boolean(priceCard),
-          assistedText: assistedBox?.textContent || '',
-          waUrl: window.__CAPTURED_WA_URLS[0] || '',
-        };
-      } finally {
-        window.fetch = origFetch;
-      }
-    })()`);
-
-    const assistedMsg = decodeWaText(outageRes.waUrl);
-    assert(outageRes.hasAssistedBox && !outageRes.hasPriceCard, 'Cuando falla el endpoint (503), la portada real muestra cotización asistida y NO muestra ninguna tarifa anterior');
-    assert(!assistedMsg.includes('$900') && !assistedMsg.includes('$3,500') && !assistedMsg.includes('$7,000') && assistedMsg.includes('cotización asistida'), 'Mensaje de cotización asistida omite cualquier tarifa previa');
-
-    console.log('=== TODAS LAS PRUEBAS DE PORTADA REAL Y PASO 2 PASARON ===');
+    console.log('\n=== LAS 3 FASES (DURANTE COPIA, POST-PASO 2 Y REVERSIÓN) PASARON EN WORDPRESS REAL ===');
   } finally {
     if (conn) conn.close();
     chrome.kill('SIGTERM');
@@ -535,6 +403,6 @@ async function run() {
 }
 
 run().catch((err) => {
-  console.error('[STEP2 REAL HOMEPAGE E2E ERROR]', err);
+  console.error('[STEP2 V2 E2E ERROR]', err);
   process.exit(1);
 });

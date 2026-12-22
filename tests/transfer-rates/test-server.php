@@ -80,8 +80,8 @@ if ( $uri === '/public-test' ) {
     window.TIPO_CAMBIO_MXN_USD = 17.50;
     window.ONROUTE_RATES_ENDPOINT = '/wp-json/onroute-rates/v1/public/matrix';
   </script>
-  <script src="/shared/fx.js"></script>
-  <script src="/shared/published-rates.js"></script>
+  <script src="/shared/fx.v2.js"></script>
+  <script src="/shared/published-rates.v2.js"></script>
 </head>
 <body>
   <div id="pub-status">ready</div>

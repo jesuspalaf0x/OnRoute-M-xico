@@ -183,20 +183,11 @@
     });
   }
 
-  function fmtMxnNum(n) {
-    var rounded = Math.round(Number(n) * 100) / 100;
-    var isInt = Math.abs(rounded - Math.round(rounded)) < 1e-9;
-    return rounded.toLocaleString('en-US', {
-      minimumFractionDigits: isInt ? 0 : 2,
-      maximumFractionDigits: 2,
-    });
-  }
-
   function formatMXN(minMxn, maxMxn) {
     if (typeof maxMxn === 'number' && maxMxn > minMxn) {
-      return '$' + fmtMxnNum(minMxn) + ' – $' + fmtMxnNum(maxMxn);
+      return '$' + fmtInt(minMxn) + ' – $' + fmtInt(maxMxn);
     }
-    return '$' + fmtMxnNum(minMxn);
+    return '$' + fmtInt(minMxn);
   }
 
   function formatUSD(minMxn, maxMxn, opts) {
