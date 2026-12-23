@@ -201,6 +201,13 @@ class OnRoute_TR_REST_Controller {
 	}
 
 	public function post_refresh_fx( WP_REST_Request $request ) {
+		$body  = $request->get_json_params() ?: [];
+		$async = ! empty( $body['async'] );
+		if ( $async ) {
+			$scheduled = OnRoute_TR_FX::schedule_background_refresh( null, true );
+			$fx        = OnRoute_TR_FX::to_public_array( OnRoute_TR_FX::get_state( false ) );
+			return new WP_REST_Response( [ 'scheduled' => $scheduled, 'fx' => $fx ], 202 );
+		}
 		$fx = OnRoute_TR_FX::to_public_array( OnRoute_TR_FX::get_state( true ) );
 		return new WP_REST_Response( [ 'fx' => $fx ], 200 );
 	}

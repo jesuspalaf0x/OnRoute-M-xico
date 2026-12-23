@@ -6,14 +6,19 @@ set -euo pipefail
 # desde copias estáticas a respuestas dinámicas servidas por WordPress.
 #
 # Garantías:
-# 1. Verifica por HTTP que WordPress sirva la matriz activa y ambas superficies
+# 1. Registra justo antes de cada intento si cada URL era archivo estático o
+#    respuesta dinámica.
+# 2. Verifica por HTTP que WordPress sirva la matriz activa y ambas superficies
 #    dinámicas (/index.php?onroute_tr_surface=guide|llms) ANTES de tocar archivos.
-# 2. Respalda las copias estáticas existentes FUERA de public_html antes del cambio.
-# 3. Tras retirar las copias estáticas, verifica por HTTP las URLs reales
-#    /guia-traslados-riviera-maya.html y /llms.txt (HTTP 200, Content-Type,
-#    revisión activa e importes vigentes).
-# 4. Si falla cualquiera de las dos URLs, restaura AMBAS copias anteriores y
-#    aborta con código != 0 para detener .cpanel.yml ANTES de publicar index.html.
+# 3. Conserva respaldos históricos fuera de public_html para recuperación manual y
+#    genera respaldos propios de cada intento que retire archivos estáticos.
+# 4. Tras el cambio, verifica por HTTP las URLs reales /guia-traslados-riviera-maya.html
+#    y /llms.txt (HTTP 200, Content-Type, revisión activa e importes vigentes).
+# 5. Ante cualquier fallo, restaura ÚNICAMENTE los archivos que ESTE intento retiró
+#    (usando sus propios respaldos). Si ambas URLs ya eran dinámicas antes del intento,
+#    NO escribe archivos estáticos en public_html.
+# 6. Si falla cualquier verificación, aborta con código != 0 para que .cpanel.yml
+#    NO publique index.html.
 # ============================================================
 
 DEPLOY_ARG="${1:-../../public_html}"
@@ -48,6 +53,22 @@ if [ -z "$SITE_URL" ] && [ -f "$DEPLOYPATH_ABS/wp-load.php" ]; then
 fi
 SITE_URL="${SITE_URL:-https://onroutemx.com}"
 SITE_URL="${SITE_URL%/}"
+
+GUIDE_PUBLIC="$DEPLOYPATH_ABS/guia-traslados-riviera-maya.html"
+LLMS_PUBLIC="$DEPLOYPATH_ABS/llms.txt"
+GUIDE_HIST_BACKUP="$BACKUP_DIR/guia-traslados-riviera-maya.html"
+LLMS_HIST_BACKUP="$BACKUP_DIR/llms.txt"
+
+# Registrar el estado exacto previo a ESTE intento
+PRE_GUIDE_MODE="dynamic"
+PRE_LLMS_MODE="dynamic"
+if [ -f "$GUIDE_PUBLIC" ]; then
+  PRE_GUIDE_MODE="static"
+fi
+if [ -f "$LLMS_PUBLIC" ]; then
+  PRE_LLMS_MODE="static"
+fi
+echo "[0/4] Estado previo al intento: guia=${PRE_GUIDE_MODE}, llms=${PRE_LLMS_MODE} (respaldos históricos en ${BACKUP_DIR})"
 
 TMP_DIR="$(mktemp -d /tmp/onroute-switch-XXXXXX)"
 cleanup_tmp() {
@@ -224,64 +245,71 @@ PRE_LLMS_URL="${SITE_URL}/index.php?onroute_tr_surface=llms"
 
 PRE_GUIDE_STATUS="$(fetch_http "$PRE_GUIDE_URL" "$TMP_DIR/pre_guide.hdr" "$TMP_DIR/pre_guide.body")"
 if ! verify_surface_response "guide" "$PRE_GUIDE_URL" "$PRE_GUIDE_STATUS" "$TMP_DIR/pre_guide.hdr" "$TMP_DIR/pre_guide.body"; then
-  echo "[ABORT] Verificación previa de la guía dinámica falló. Las copias públicas existentes permanecen intactas." >&2
+  echo "[ABORT] Verificación previa de la guía dinámica falló. Estado previo intacto (guia=${PRE_GUIDE_MODE}, llms=${PRE_LLMS_MODE})." >&2
   exit 1
 fi
 
 PRE_LLMS_STATUS="$(fetch_http "$PRE_LLMS_URL" "$TMP_DIR/pre_llms.hdr" "$TMP_DIR/pre_llms.body")"
 if ! verify_surface_response "llms" "$PRE_LLMS_URL" "$PRE_LLMS_STATUS" "$TMP_DIR/pre_llms.hdr" "$TMP_DIR/pre_llms.body"; then
-  echo "[ABORT] Verificación previa de llms.txt dinámico falló. Las copias públicas existentes permanecen intactas." >&2
+  echo "[ABORT] Verificación previa de llms.txt dinámico falló. Estado previo intacto (guia=${PRE_GUIDE_MODE}, llms=${PRE_LLMS_MODE})." >&2
   exit 1
 fi
 
-echo "[2/4] Guardando respaldos recuperables fuera de public_html en $BACKUP_DIR..."
+echo "[2/4] Respaldando únicamente las copias estáticas presentes antes de este intento en $BACKUP_DIR..."
 mkdir -p "$BACKUP_DIR"
 
-GUIDE_PUBLIC="$DEPLOYPATH_ABS/guia-traslados-riviera-maya.html"
-LLMS_PUBLIC="$DEPLOYPATH_ABS/llms.txt"
-GUIDE_BACKUP="$BACKUP_DIR/guia-traslados-riviera-maya.html"
-LLMS_BACKUP="$BACKUP_DIR/llms.txt"
-TS="$(date -u +%Y%m%dT%H%M%SZ)"
+ATTEMPT_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+ATTEMPT_GUIDE_BACKUP=""
+ATTEMPT_LLMS_BACKUP=""
+REMOVED_GUIDE=0
+REMOVED_LLMS=0
 
-HAD_STATIC_GUIDE=0
-HAD_STATIC_LLMS=0
-
-if [ -f "$GUIDE_PUBLIC" ]; then
-  cp -p "$GUIDE_PUBLIC" "$GUIDE_BACKUP"
-  cp -p "$GUIDE_PUBLIC" "$BACKUP_DIR/guia-traslados-riviera-maya.${TS}.html"
-  if [ ! -s "$GUIDE_BACKUP" ]; then
-    echo "[ABORT] No se pudo respaldar $GUIDE_PUBLIC en $GUIDE_BACKUP." >&2
+if [ "$PRE_GUIDE_MODE" = "static" ]; then
+  ATTEMPT_GUIDE_BACKUP="$BACKUP_DIR/guia-traslados-riviera-maya.${ATTEMPT_ID}.html"
+  cp -p "$GUIDE_PUBLIC" "$ATTEMPT_GUIDE_BACKUP"
+  cp -p "$GUIDE_PUBLIC" "$GUIDE_HIST_BACKUP"
+  if [ ! -s "$ATTEMPT_GUIDE_BACKUP" ]; then
+    echo "[ABORT] No se pudo respaldar $GUIDE_PUBLIC en $ATTEMPT_GUIDE_BACKUP." >&2
     exit 1
   fi
-  HAD_STATIC_GUIDE=1
 fi
 
-if [ -f "$LLMS_PUBLIC" ]; then
-  cp -p "$LLMS_PUBLIC" "$LLMS_BACKUP"
-  cp -p "$LLMS_PUBLIC" "$BACKUP_DIR/llms.${TS}.txt"
-  if [ ! -s "$LLMS_BACKUP" ]; then
-    echo "[ABORT] No se pudo respaldar $LLMS_PUBLIC en $LLMS_BACKUP." >&2
+if [ "$PRE_LLMS_MODE" = "static" ]; then
+  ATTEMPT_LLMS_BACKUP="$BACKUP_DIR/llms.${ATTEMPT_ID}.txt"
+  cp -p "$LLMS_PUBLIC" "$ATTEMPT_LLMS_BACKUP"
+  cp -p "$LLMS_PUBLIC" "$LLMS_HIST_BACKUP"
+  if [ ! -s "$ATTEMPT_LLMS_BACKUP" ]; then
+    echo "[ABORT] No se pudo respaldar $LLMS_PUBLIC en $ATTEMPT_LLMS_BACKUP." >&2
     exit 1
   fi
-  HAD_STATIC_LLMS=1
 fi
 
-restore_backups() {
-  echo "[ROLLBACK] Restaurando ambas copias anteriores desde $BACKUP_DIR..." >&2
-  if [ -f "$GUIDE_BACKUP" ]; then
-    cp -p "$GUIDE_BACKUP" "$GUIDE_PUBLIC"
+# Restaura ÚNICAMENTE los archivos que ESTE intento retiró, usando sus propios respaldos.
+restore_attempt_state() {
+  local restored=0
+  if [ "$REMOVED_GUIDE" = "1" ] && [ -n "$ATTEMPT_GUIDE_BACKUP" ] && [ -f "$ATTEMPT_GUIDE_BACKUP" ]; then
+    echo "[ROLLBACK] Restaurando guia-traslados-riviera-maya.html retirado por este intento desde $ATTEMPT_GUIDE_BACKUP..." >&2
+    cp -p "$ATTEMPT_GUIDE_BACKUP" "$GUIDE_PUBLIC"
+    restored=1
   fi
-  if [ -f "$LLMS_BACKUP" ]; then
-    cp -p "$LLMS_BACKUP" "$LLMS_PUBLIC"
+  if [ "$REMOVED_LLMS" = "1" ] && [ -n "$ATTEMPT_LLMS_BACKUP" ] && [ -f "$ATTEMPT_LLMS_BACKUP" ]; then
+    echo "[ROLLBACK] Restaurando llms.txt retirado por este intento desde $ATTEMPT_LLMS_BACKUP..." >&2
+    cp -p "$ATTEMPT_LLMS_BACKUP" "$LLMS_PUBLIC"
+    restored=1
+  fi
+  if [ "$restored" = "0" ]; then
+    echo "[ROLLBACK] Ningún archivo estático fue retirado por este intento (estado previo: guia=${PRE_GUIDE_MODE}, llms=${PRE_LLMS_MODE}). No se escriben copias estáticas en public_html; respaldos históricos preservados en $BACKUP_DIR." >&2
   fi
 }
 
-echo "[3/4] Retirando copias estáticas en public_html (si existían) para activar el enrutado dinámico..."
-if [ "$HAD_STATIC_GUIDE" = "1" ]; then
+echo "[3/4] Retirando copias estáticas presentes antes de este intento (si existían)..."
+if [ "$PRE_GUIDE_MODE" = "static" ]; then
   rm -f "$GUIDE_PUBLIC"
+  REMOVED_GUIDE=1
 fi
-if [ "$HAD_STATIC_LLMS" = "1" ]; then
+if [ "$PRE_LLMS_MODE" = "static" ]; then
   rm -f "$LLMS_PUBLIC"
+  REMOVED_LLMS=1
 fi
 
 echo "[4/4] Verificando por HTTP las URLs reales /guia-traslados-riviera-maya.html y /llms.txt..."
@@ -301,9 +329,9 @@ if ! verify_surface_response "llms" "$LIVE_LLMS_URL" "$LIVE_LLMS_STATUS" "$TMP_D
 fi
 
 if [ "$GUIDE_OK" != "1" ] || [ "$LLMS_OK" != "1" ]; then
-  restore_backups
-  echo "[ABORT] Falló la verificación posterior (guide_ok=${GUIDE_OK}, llms_ok=${LLMS_OK}). Ambas copias fueron restauradas y se detuvo el despliegue antes de publicar index.html." >&2
+  restore_attempt_state
+  echo "[ABORT] Falló la verificación posterior (guide_ok=${GUIDE_OK}, llms_ok=${LLMS_OK}). Estado previo restaurado (guia=${PRE_GUIDE_MODE}, llms=${PRE_LLMS_MODE}) y despliegue detenido antes de publicar index.html." >&2
   exit 1
 fi
 
-echo "[OK] Ambas URLs dinámicas verificadas correctamente en $SITE_URL (respaldos conservados en $BACKUP_DIR)."
+echo "[OK] Ambas URLs dinámicas verificadas correctamente en $SITE_URL (previo: guia=${PRE_GUIDE_MODE}, llms=${PRE_LLMS_MODE}; respaldos históricos en $BACKUP_DIR)."

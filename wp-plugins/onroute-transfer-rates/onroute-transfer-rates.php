@@ -35,6 +35,16 @@ require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-rest-controller.php';
 register_activation_hook( __FILE__, function () {
 	OnRoute_TR_Schema::install();
 	OnRoute_TR_Public_Surfaces::register_rewrite_rules();
+	OnRoute_TR_FX::ensure_periodic_schedule();
+	flush_rewrite_rules( false );
+} );
+
+register_deactivation_hook( __FILE__, function () {
+	if ( function_exists( 'wp_clear_scheduled_hook' ) ) {
+		wp_clear_scheduled_hook( OnRoute_TR_FX::CRON_HOOK );
+		wp_clear_scheduled_hook( OnRoute_TR_FX::PERIODIC_CRON_HOOK );
+	}
+	delete_option( OnRoute_TR_FX::OPTION_LOCK );
 	flush_rewrite_rules( false );
 } );
 
@@ -54,9 +64,14 @@ add_filter( 'query_vars', function ( array $vars ): array {
 } );
 
 add_action( 'init', function () {
+	OnRoute_TR_FX::maybe_handle_background_request();
 	OnRoute_TR_Public_Surfaces::register_rewrite_rules();
 	OnRoute_TR_Public_Surfaces::maybe_flush_rewrite_rules();
+	OnRoute_TR_FX::ensure_periodic_schedule();
 }, 1 );
+
+add_action( OnRoute_TR_FX::CRON_HOOK, [ 'OnRoute_TR_FX', 'run_cron_fallback' ] );
+add_action( OnRoute_TR_FX::PERIODIC_CRON_HOOK, [ 'OnRoute_TR_FX', 'run_periodic_refresh_if_due' ] );
 
 add_action( 'parse_request', function ( $wp ) {
 	OnRoute_TR_Public_Surfaces::maybe_serve_request( $wp );

@@ -149,6 +149,34 @@ class OnRoute_TR_Publisher {
 		return $ok;
 	}
 
+	/**
+	 * Resincroniza atómicamente los archivos de caché de la revisión activa cuando cambia FX
+	 * en segundo plano (sin modificar la revisión publicada en MXN).
+	 */
+	public static function resync_active_revision_caches( array $fx_state, $wpdb = null ): bool {
+		if ( ! $wpdb ) {
+			global $wpdb;
+		}
+		$active_meta = self::get_active_meta( $wpdb );
+		if ( ! $active_meta ) {
+			self::purge_external_caches( [] );
+			return false;
+		}
+		$t        = OnRoute_TR_Schema::tables( $wpdb );
+		$full_rev = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM {$t['revisions']} WHERE id = %d LIMIT 1",
+				(int) $active_meta['id']
+			),
+			ARRAY_A
+		);
+		if ( ! $full_rev ) {
+			self::purge_external_caches( [] );
+			return false;
+		}
+		return self::write_cache_for_revision( $full_rev, $fx_state );
+	}
+
 	private static function write_surface_cache( string $surface, array $payload, string $base_url ): array {
 		$body = ( $surface === 'guide' )
 			? OnRoute_TR_Public_Surfaces::render_guide_html( $payload, $base_url )

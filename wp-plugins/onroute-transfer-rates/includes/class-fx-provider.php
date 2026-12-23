@@ -7,27 +7,35 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Fuente única de tipo de cambio USD/MXN para todas las superficies públicas
  * (cotizador, tarjetas de portada + WhatsApp, Guía HTML + JSON-LD y llms.txt).
  *
- * Reglas:
- * - Conserva el margen cambiario ($1.50 MXN) y el redondeo al dólar superior (ceil(mxn / effective_rate)).
- * - Mantiene los precios en MXN del Tabulador como tarifa oficial.
- * - Persiste en BD el último tipo de cambio válido junto con su fecha real de obtención.
- * - Si el proveedor falla y existe una cotización válida previa, usa esa última cotización con su fecha original.
- * - Si el proveedor falla y NO existe ninguna cotización válida previa, reporta available=false (mostrar solo MXN).
+ * Diseño no bloqueante:
+ * - Las lecturas públicas (get_state(false)) NUNCA hacen peticiones HTTP síncronas a
+ *   proveedores externos: responden de inmediato con el último tipo de cambio válido
+ *   (y su fecha original) o con available=false (solo MXN) si no existe historial,
+ *   garantizando que el cotizador y la matriz en MXN respondan sin esperar a FX.
+ * - Cuando la tasa venció o no existe historial, programa una actualización asíncrona
+ *   en segundo plano vía WP-Cron (con candado anti-estampida).
+ * - Al llegar una nueva tasa válida en segundo plano, persiste el estado en BD,
+ *   resincroniza las cachés de matriz, guía y llms.txt y rota sus ETags aunque la
+ *   revisión de tarifas en MXN siga siendo la misma.
  */
 class OnRoute_TR_FX {
-	const OPTION_STATE        = 'onroute_tr_fx_state';
-	const OPTION_CONFIG       = 'onroute_tr_fx_config';
-	const DEFAULT_MARGIN_MXN  = 1.50;
-	const MIN_VALID_SPOT      = 12.0;
-	const MAX_VALID_SPOT      = 40.0;
-	const MIN_EFFECTIVE_RATE  = 10.0;
-	const CACHE_TTL_SECONDS   = 21600; // 6 horas (igual que el cotizador)
-	const FAIL_RETRY_SECONDS  = 300;   // 5 minutos entre reintentos si fallan proveedores
-	const DEFAULT_PRIMARY_URL = 'https://open.er-api.com/v6/latest/USD';
-	const DEFAULT_BACKUP_URL  = 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=MXN';
+	const OPTION_STATE          = 'onroute_tr_fx_state';
+	const OPTION_CONFIG         = 'onroute_tr_fx_config';
+	const OPTION_LOCK           = 'onroute_tr_fx_refresh_lock';
+	const CRON_HOOK             = 'onroute_tr_fx_refresh_event';
+	const PERIODIC_CRON_HOOK    = 'onroute_tr_fx_periodic_refresh';
+	const DEFAULT_MARGIN_MXN    = 1.50;
+	const MIN_VALID_SPOT        = 12.0;
+	const MAX_VALID_SPOT        = 40.0;
+	const MIN_EFFECTIVE_RATE    = 10.0;
+	const CACHE_TTL_SECONDS     = 21600; // 6 horas (igual que el cotizador)
+	const FAIL_RETRY_SECONDS    = 300;   // 5 minutos entre reintentos si fallan proveedores
+	const DEFAULT_TIMEOUT_SEC   = 5;     // Timeout por proveedor en segundo plano
+	const DEFAULT_PRIMARY_URL   = 'https://open.er-api.com/v6/latest/USD';
+	const DEFAULT_BACKUP_URL    = 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=MXN';
 
 	/**
-	 * Devuelve configuración activa de proveedores y margen (permite override controlado en pruebas/staging).
+	 * Devuelve configuración activa de proveedores, margen y TTL.
 	 */
 	public static function get_config(): array {
 		$stored = function_exists( 'get_option' ) ? get_option( self::OPTION_CONFIG, [] ) : [];
@@ -66,12 +74,20 @@ class OnRoute_TR_FX {
 			$fail_retry = (int) $stored['fail_retry_seconds'];
 		}
 
+		$timeout = self::DEFAULT_TIMEOUT_SEC;
+		if ( defined( 'ONROUTE_TR_FX_TIMEOUT_SECONDS' ) && is_numeric( ONROUTE_TR_FX_TIMEOUT_SECONDS ) ) {
+			$timeout = max( 1, (int) ONROUTE_TR_FX_TIMEOUT_SECONDS );
+		} elseif ( isset( $stored['timeout_seconds'] ) && is_numeric( $stored['timeout_seconds'] ) ) {
+			$timeout = max( 1, (int) $stored['timeout_seconds'] );
+		}
+
 		return [
 			'margin_mxn'         => round( max( 0.0, $margin ), 2 ),
 			'primary_url'        => trim( $primary_url ),
 			'backup_url'         => trim( $backup_url ),
 			'ttl_seconds'        => $ttl,
 			'fail_retry_seconds' => $fail_retry,
+			'timeout_seconds'    => $timeout,
 		];
 	}
 
@@ -91,42 +107,256 @@ class OnRoute_TR_FX {
 	}
 
 	/**
-	 * Devuelve el estado vigente de FX, refrescando automáticamente si venció el TTL
-	 * o si aún no hay cotización almacenada.
+	 * Devuelve el estado vigente de FX.
+	 *
+	 * Por defecto ($force_sync = false) es 100% NO BLOQUEANTE:
+	 * - Nunca espera a proveedores externos en el hilo de una petición pública.
+	 * - Si la tasa está vencida o no existe aún, programa actualización en segundo plano
+	 *   y devuelve de inmediato la última tasa válida (con su fecha original) o solo MXN.
 	 */
-	public static function get_state( bool $force_refresh = false ): array {
+	public static function get_state( bool $force_sync = false ): array {
+		$cfg    = self::get_config();
+		$stored = self::read_stored_state();
+
+		if ( $force_sync ) {
+			return self::refresh( $stored, $cfg );
+		}
+
+		$now           = time();
+		$needs_refresh = false;
+		$is_expired    = false;
+
+		if ( $stored === null ) {
+			$needs_refresh = true;
+		} elseif ( self::has_valid_rate( $stored ) ) {
+			$fetched_ts = self::parse_utc_ts( (string) ( $stored['fetched_at'] ?? '' ) );
+			if ( $fetched_ts === null || ( $now - $fetched_ts ) >= $cfg['ttl_seconds'] ) {
+				$is_expired = true;
+				$attempt_ts = self::parse_utc_ts( (string) ( $stored['last_attempt_at'] ?? '' ) );
+				if ( $attempt_ts === null || ( $now - $attempt_ts ) >= $cfg['fail_retry_seconds'] ) {
+					$needs_refresh = true;
+				}
+			}
+		} else {
+			$attempt_ts = self::parse_utc_ts( (string) ( $stored['last_attempt_at'] ?? '' ) );
+			if ( $attempt_ts === null || ( $now - $attempt_ts ) >= $cfg['fail_retry_seconds'] ) {
+				$needs_refresh = true;
+			}
+		}
+
+		if ( $needs_refresh ) {
+			self::schedule_background_refresh( $cfg );
+		}
+
+		if ( $stored !== null && self::has_valid_rate( $stored ) ) {
+			$effective_stored = $stored;
+			if ( $is_expired ) {
+				$effective_stored['status'] = 'stale_fallback';
+			}
+			return self::normalize_state( $effective_stored, $cfg['margin_mxn'] );
+		}
+
+		if ( $stored !== null ) {
+			return self::normalize_state( $stored, $cfg['margin_mxn'] );
+		}
+
+		return self::normalize_state( [
+			'status'         => 'unavailable',
+			'available'      => false,
+			'effective_rate' => null,
+			'spot_rate'      => null,
+			'margin_mxn'     => $cfg['margin_mxn'],
+			'source'         => null,
+			'fetched_at'     => null,
+		], $cfg['margin_mxn'] );
+	}
+
+	/**
+	 * Programa una actualización asíncrona de FX sin bloquear la petición pública:
+	 * - Adquiere candado anti-estampida con token de un solo uso.
+	 * - Dispara un worker loopback firmado (/index.php?onroute_tr_bg_fx=1&token=...) en modo
+	 *   no bloqueante (blocking=false), independiente del candado global doing_cron de WP.
+	 * - Mantiene WP-Cron (onroute_tr_fx_refresh_event) como respaldo duradero si el servidor
+	 *   bloqueara loopbacks internos.
+	 */
+	public static function schedule_background_refresh( ?array $cfg = null, bool $force = false ): bool {
+		if ( ! function_exists( 'get_option' ) || ! function_exists( 'update_option' ) ) {
+			return false;
+		}
+		if ( $cfg === null ) {
+			$cfg = self::get_config();
+		}
+		if ( $cfg['primary_url'] === '' && $cfg['backup_url'] === '' ) {
+			return false;
+		}
+
+		$now      = time();
+		$lock_ttl = max( 30, ( (int) $cfg['timeout_seconds'] * 2 ) + 15 );
+		$lock     = get_option( self::OPTION_LOCK, null );
+		$lock_ts  = is_array( $lock ) ? (int) ( $lock['ts'] ?? 0 ) : (int) $lock;
+		if ( ! $force && $lock_ts > 0 && ( $now - $lock_ts ) < $lock_ttl ) {
+			return false;
+		}
+
+		try {
+			$token = bin2hex( random_bytes( 16 ) );
+		} catch ( \Throwable $e ) {
+			$token = hash( 'sha256', uniqid( 'onroute_fx_', true ) . microtime( true ) );
+		}
+
+		update_option(
+			self::OPTION_LOCK,
+			[
+				'ts'    => $now,
+				'token' => $token,
+			],
+			false
+		);
+
+		if ( function_exists( 'wp_schedule_single_event' ) && function_exists( 'wp_next_scheduled' ) ) {
+			if ( ! wp_next_scheduled( self::CRON_HOOK ) ) {
+				// Respaldo duradero vía WP-Cron después de lock_ttl por si el loopback interno no ejecutó.
+				wp_schedule_single_event( $now + $lock_ttl, self::CRON_HOOK );
+			}
+		}
+
+		self::trigger_background_worker_nonblocking( $token );
+		return true;
+	}
+
+	/**
+	 * Dispara el worker firmado en segundo plano (fire-and-forget) sin retrasar al visitante.
+	 */
+	private static function trigger_background_worker_nonblocking( string $token ): void {
+		if ( ! function_exists( 'wp_remote_get' ) || ! function_exists( 'home_url' ) ) {
+			return;
+		}
+		$worker_url = add_query_arg(
+			[
+				'onroute_tr_bg_fx' => '1',
+				'token'            => $token,
+			],
+			home_url( '/index.php' )
+		);
+		@wp_remote_get( $worker_url, [
+			'timeout'            => 0.15,
+			'blocking'           => false,
+			'redirection'        => 0,
+			'reject_unsafe_urls' => false,
+			'sslverify'          => false,
+		] );
+	}
+
+	/**
+	 * Atiende la petición interna firmada (/index.php?onroute_tr_bg_fx=1&token=...)
+	 * ejecutando el refresco FX en segundo plano con ignore_user_abort(true).
+	 */
+	public static function maybe_handle_background_request(): void {
+		if ( ! isset( $_GET['onroute_tr_bg_fx'] ) || (string) $_GET['onroute_tr_bg_fx'] !== '1' ) {
+			return;
+		}
+
+		$token = isset( $_GET['token'] ) ? (string) wp_unslash( $_GET['token'] ) : '';
+		$lock  = function_exists( 'get_option' ) ? get_option( self::OPTION_LOCK, null ) : null;
+		$valid = is_array( $lock )
+			&& ! empty( $lock['token'] )
+			&& is_string( $lock['token'] )
+			&& $token !== ''
+			&& hash_equals( $lock['token'], $token )
+			&& ( time() - (int) ( $lock['ts'] ?? 0 ) ) <= 120;
+
+		if ( ! $valid ) {
+			if ( function_exists( 'status_header' ) ) {
+				status_header( 403 );
+			}
+			header( 'Cache-Control: no-store' );
+			exit;
+		}
+
+		if ( function_exists( 'ignore_user_abort' ) ) {
+			@ignore_user_abort( true );
+		}
+		if ( ! headers_sent() ) {
+			if ( function_exists( 'status_header' ) ) {
+				status_header( 204 );
+			}
+			header( 'Cache-Control: no-store, no-cache, must-revalidate' );
+		}
+		if ( function_exists( 'fastcgi_finish_request' ) ) {
+			@fastcgi_finish_request();
+		} elseif ( function_exists( 'litespeed_finish_request' ) ) {
+			@litespeed_finish_request();
+		}
+
+		self::run_background_refresh();
+		exit;
+	}
+
+	/**
+	 * Callback ejecutado por el worker loopback firmado en segundo plano.
+	 */
+	public static function run_background_refresh(): void {
+		if ( function_exists( 'ignore_user_abort' ) ) {
+			@ignore_user_abort( true );
+		}
+		try {
+			self::refresh();
+		} finally {
+			if ( function_exists( 'delete_option' ) ) {
+				delete_option( self::OPTION_LOCK );
+			}
+			if ( function_exists( 'wp_clear_scheduled_hook' ) ) {
+				wp_clear_scheduled_hook( self::CRON_HOOK );
+			}
+		}
+	}
+
+	/**
+	 * Callback de respaldo vía WP-Cron: respeta el candado activo para nunca duplicar
+	 * una ejecución en curso del worker loopback.
+	 */
+	public static function run_cron_fallback(): void {
+		$cfg      = self::get_config();
+		$lock_ttl = max( 30, ( (int) $cfg['timeout_seconds'] * 2 ) + 15 );
+		$lock     = function_exists( 'get_option' ) ? get_option( self::OPTION_LOCK, null ) : null;
+		$lock_ts  = is_array( $lock ) ? (int) ( $lock['ts'] ?? 0 ) : (int) $lock;
+		if ( $lock_ts > 0 && ( time() - $lock_ts ) < $lock_ttl ) {
+			return;
+		}
+		self::run_background_refresh();
+	}
+
+	/**
+	 * Callback periódico horario de WP-Cron: solo actualiza si venció el TTL o no hay tasa válida.
+	 */
+	public static function run_periodic_refresh_if_due(): void {
 		$cfg    = self::get_config();
 		$stored = self::read_stored_state();
 		$now    = time();
 
-		if ( ! $force_refresh && $stored !== null ) {
-			$has_valid = self::has_valid_rate( $stored );
-			if ( $has_valid ) {
-				$fetched_ts = self::parse_utc_ts( (string) ( $stored['fetched_at'] ?? '' ) );
-				if ( $fetched_ts !== null && ( $now - $fetched_ts ) < $cfg['ttl_seconds'] ) {
-					return self::normalize_state( $stored, $cfg['margin_mxn'] );
-				}
-			} else {
-				$attempt_ts = self::parse_utc_ts( (string) ( $stored['last_attempt_at'] ?? '' ) );
-				if ( $attempt_ts !== null && ( $now - $attempt_ts ) < $cfg['fail_retry_seconds'] ) {
-					return self::normalize_state( $stored, $cfg['margin_mxn'] );
-				}
-			}
-
-			// Si ya hubo intento fallido reciente sobre un valor válido vencido, respetar ventana de backoff.
-			if ( $has_valid && ( $stored['status'] ?? '' ) === 'stale_fallback' ) {
-				$attempt_ts = self::parse_utc_ts( (string) ( $stored['last_attempt_at'] ?? '' ) );
-				if ( $attempt_ts !== null && ( $now - $attempt_ts ) < $cfg['fail_retry_seconds'] ) {
-					return self::normalize_state( $stored, $cfg['margin_mxn'] );
-				}
+		if ( $stored !== null && self::has_valid_rate( $stored ) ) {
+			$fetched_ts = self::parse_utc_ts( (string) ( $stored['fetched_at'] ?? '' ) );
+			if ( $fetched_ts !== null && ( $now - $fetched_ts ) < $cfg['ttl_seconds'] ) {
+				return;
 			}
 		}
-
-		return self::refresh( $stored, $cfg );
+		self::run_background_refresh();
 	}
 
 	/**
-	 * Fuerza actualización desde los proveedores configurados, preservando el último valor válido si fallan.
+	 * Registra el evento periódico horario si todavía no existe en WP-Cron.
+	 */
+	public static function ensure_periodic_schedule(): void {
+		if ( function_exists( 'wp_next_scheduled' ) && function_exists( 'wp_schedule_event' ) ) {
+			if ( ! wp_next_scheduled( self::PERIODIC_CRON_HOOK ) ) {
+				wp_schedule_event( time() + 60, 'hourly', self::PERIODIC_CRON_HOOK );
+			}
+		}
+	}
+
+	/**
+	 * Consulta proveedores FX, persiste el estado actualizado (preservando última tasa válida si fallan)
+	 * y resincroniza cachés de matriz, guía y llms.txt cuando cambia la huella FX.
 	 */
 	public static function refresh( ?array $previous = null, ?array $cfg = null ): array {
 		if ( $cfg === null ) {
@@ -156,10 +386,7 @@ class OnRoute_TR_FX {
 			], $cfg['margin_mxn'] );
 
 			self::save_stored_state( $next );
-
-			if ( $next['fingerprint'] !== $prev_fingerprint && class_exists( 'OnRoute_TR_Publisher' ) ) {
-				OnRoute_TR_Publisher::purge_external_caches( [] );
-			}
+			self::resync_caches_if_changed( $next, $prev_fingerprint );
 			return $next;
 		}
 
@@ -180,9 +407,7 @@ class OnRoute_TR_FX {
 			], $cfg['margin_mxn'] );
 
 			self::save_stored_state( $preserved );
-			if ( $preserved['fingerprint'] !== $prev_fingerprint && class_exists( 'OnRoute_TR_Publisher' ) ) {
-				OnRoute_TR_Publisher::purge_external_caches( [] );
-			}
+			self::resync_caches_if_changed( $preserved, $prev_fingerprint );
 			return $preserved;
 		}
 
@@ -200,10 +425,21 @@ class OnRoute_TR_FX {
 		], $cfg['margin_mxn'] );
 
 		self::save_stored_state( $unavailable );
-		if ( $unavailable['fingerprint'] !== $prev_fingerprint && class_exists( 'OnRoute_TR_Publisher' ) ) {
-			OnRoute_TR_Publisher::purge_external_caches( [] );
-		}
+		self::resync_caches_if_changed( $unavailable, $prev_fingerprint );
 		return $unavailable;
+	}
+
+	private static function resync_caches_if_changed( array $next_state, string $prev_fingerprint ): void {
+		if ( (string) ( $next_state['fingerprint'] ?? '' ) === $prev_fingerprint ) {
+			return;
+		}
+		if ( class_exists( 'OnRoute_TR_Publisher' ) ) {
+			if ( method_exists( 'OnRoute_TR_Publisher', 'resync_active_revision_caches' ) ) {
+				OnRoute_TR_Publisher::resync_active_revision_caches( $next_state );
+			} else {
+				OnRoute_TR_Publisher::purge_external_caches( [] );
+			}
+		}
 	}
 
 	private static function fetch_live_spot( array $cfg ) {
@@ -220,8 +456,10 @@ class OnRoute_TR_FX {
 			return new WP_Error( 'fx_no_providers', 'No hay proveedores de tipo de cambio configurados.' );
 		}
 
+		$timeout = max( 1, (int) ( $cfg['timeout_seconds'] ?? self::DEFAULT_TIMEOUT_SEC ) );
+
 		foreach ( $providers as $prov ) {
-			$res = self::http_get_json( $prov['url'], 5 );
+			$res = self::http_get_json( $prov['url'], $timeout );
 			if ( is_wp_error( $res ) ) {
 				$errors[] = $prov['name'] . ': ' . $res->get_error_message();
 				continue;
@@ -376,10 +614,6 @@ class OnRoute_TR_FX {
 		];
 	}
 
-	/**
-	 * Normaliza la estructura pública del tipo de cambio y calcula una huella determinista
-	 * para invalidación automática de caché y rotación de ETag cuando cambia el USD/MXN.
-	 */
 	public static function normalize_state( array $raw, float $default_margin = self::DEFAULT_MARGIN_MXN ): array {
 		$available = self::has_valid_rate( $raw );
 		$rate      = $available ? round( (float) $raw['effective_rate'], 2 ) : null;
@@ -422,9 +656,6 @@ class OnRoute_TR_FX {
 		];
 	}
 
-	/**
-	 * Devuelve el subconjunto público limpio para incluir en /public/matrix y /public/fx.
-	 */
 	public static function to_public_array( array $state ): array {
 		return [
 			'status'         => (string) ( $state['status'] ?? 'unavailable' ),

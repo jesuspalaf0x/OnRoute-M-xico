@@ -34,6 +34,7 @@ const WP_ROOT = process.env.WP_ROOT || '/tmp/onroute-wp-surfaces-staging/public_
 const STAGE_DIR = process.env.STAGE_DIR || '/tmp/onroute-wp-surfaces-staging';
 const REPO_ROOT = process.env.REPO_ROOT;
 const FX_MOCK_STATE = process.env.FX_MOCK_STATE || path.join(STAGE_DIR, 'fx-mock-state.json');
+const FX_MOCK_LOG = process.env.FX_MOCK_LOG || path.join(STAGE_DIR, 'fx-mock-requests.jsonl');
 const FAULT_FLAG = process.env.FAULT_FLAG || path.join(STAGE_DIR, 'fail-live-llms.flag');
 const EVIDENCE_DIR = process.env.EVIDENCE_DIR || path.join(STAGE_DIR, 'evidence');
 const BACKUP_DIR = path.join(STAGE_DIR, 'onroute-backups', 'public-surfaces');
@@ -138,15 +139,23 @@ class PageSession {
   }
   async goto(url) {
     this.responses = [];
+    const loaded = new Promise((resolve) => {
+      const handler = (method) => {
+        if (method === 'Page.loadEventFired') resolve();
+      };
+      this.conn.onSessionEvent(this.sessionId, handler);
+    });
     await this.send('Page.navigate', { url });
+    await Promise.race([loaded, sleep(10000)]);
     await this.waitFor(`document.readyState === 'complete' || document.readyState === 'interactive'`);
-    await sleep(200);
+    await sleep(150);
   }
   async reload(ignoreCache = false) {
     this.responses = [];
+    try { await this.eval('window.__ONROUTE_PRE_RELOAD = true'); } catch (_) {}
     await this.send('Page.reload', { ignoreCache: Boolean(ignoreCache) });
-    await this.waitFor(`document.readyState === 'complete' || document.readyState === 'interactive'`);
-    await sleep(200);
+    await this.waitFor(`window.__ONROUTE_PRE_RELOAD !== true && (document.readyState === 'complete' || document.readyState === 'interactive')`);
+    await sleep(150);
   }
   async waitFor(expr, timeoutMs = 25000) {
     const start = Date.now();
@@ -251,8 +260,23 @@ function decodeWaText(url) {
   return decodeURIComponent(u.searchParams.get('text') || '');
 }
 
-function setFxMock(mode, spot = null) {
-  fs.writeFileSync(FX_MOCK_STATE, JSON.stringify({ mode, spot }), 'utf8');
+function setFxMock(mode, spot = null, primaryDelayMs = 0, backupDelayMs = 0) {
+  fs.writeFileSync(
+    FX_MOCK_STATE,
+    JSON.stringify({ mode, spot, primary_delay_ms: primaryDelayMs, backup_delay_ms: backupDelayMs }),
+    'utf8'
+  );
+}
+
+function clearFxMockLog() {
+  fs.writeFileSync(FX_MOCK_LOG, '', 'utf8');
+}
+
+function readFxMockLog() {
+  if (!fs.existsSync(FX_MOCK_LOG)) return [];
+  const raw = fs.readFileSync(FX_MOCK_LOG, 'utf8').trim();
+  if (!raw) return [];
+  return raw.split('\n').filter(Boolean).map((line) => JSON.parse(line));
 }
 
 function wpPhp(code) {
@@ -283,7 +307,66 @@ function clearFxStoredState() {
     $_SERVER['REQUEST_URI'] = '/';
     require '${WP_ROOT}/wp-load.php';
     delete_option(OnRoute_TR_FX::OPTION_STATE);
+    delete_option(OnRoute_TR_FX::OPTION_LOCK);
+    delete_transient('doing_cron');
+    wp_clear_scheduled_hook(OnRoute_TR_FX::CRON_HOOK);
   `);
+}
+
+function expireFxStateKeepOriginalDate(originalMysqlUtc) {
+  wpPhp(`
+    $_SERVER['HTTP_HOST'] = '127.0.0.1';
+    $_SERVER['REQUEST_URI'] = '/';
+    require '${WP_ROOT}/wp-load.php';
+    $st = get_option(OnRoute_TR_FX::OPTION_STATE, []);
+    if (!is_array($st)) { fwrite(STDERR, "No FX state to expire\\n"); exit(1); }
+    $st['fetched_at'] = '${originalMysqlUtc}';
+    $st['last_attempt_at'] = null;
+    $norm = OnRoute_TR_FX::normalize_state($st);
+    update_option(OnRoute_TR_FX::OPTION_STATE, $norm, false);
+    delete_option(OnRoute_TR_FX::OPTION_LOCK);
+    delete_transient('doing_cron');
+    wp_clear_scheduled_hook(OnRoute_TR_FX::CRON_HOOK);
+    OnRoute_TR_Publisher::resync_active_revision_caches($norm);
+  `);
+}
+
+function backdateFxLastAttemptAndClearLocks() {
+  wpPhp(`
+    $_SERVER['HTTP_HOST'] = '127.0.0.1';
+    $_SERVER['REQUEST_URI'] = '/';
+    require '${WP_ROOT}/wp-load.php';
+    $st = get_option(OnRoute_TR_FX::OPTION_STATE, null);
+    if (is_array($st)) {
+      $st['last_attempt_at'] = gmdate('Y-m-d H:i:s', time() - 600);
+      update_option(OnRoute_TR_FX::OPTION_STATE, $st, false);
+    }
+    delete_option(OnRoute_TR_FX::OPTION_LOCK);
+    delete_transient('doing_cron');
+    wp_clear_scheduled_hook(OnRoute_TR_FX::CRON_HOOK);
+  `);
+}
+
+function getFxBgState() {
+  return JSON.parse(wpPhp(`
+    $_SERVER['HTTP_HOST'] = '127.0.0.1';
+    $_SERVER['REQUEST_URI'] = '/';
+    require '${WP_ROOT}/wp-load.php';
+    echo json_encode([
+      'lock' => get_option(OnRoute_TR_FX::OPTION_LOCK, null) ?: null,
+      'doing_cron' => get_transient('doing_cron') ?: null,
+      'next_cron' => wp_next_scheduled(OnRoute_TR_FX::CRON_HOOK) ?: null,
+      'stored' => get_option(OnRoute_TR_FX::OPTION_STATE, null),
+    ]);
+  `));
+}
+
+function snapshotSurfaceFiles() {
+  return {
+    publicHtmlGuideExists: fs.existsSync(path.join(WP_ROOT, 'guia-traslados-riviera-maya.html')),
+    publicHtmlLlmsExists: fs.existsSync(path.join(WP_ROOT, 'llms.txt')),
+    backupDirFiles: fs.existsSync(BACKUP_DIR) ? fs.readdirSync(BACKUP_DIR).sort() : [],
+  };
 }
 
 /**
@@ -353,12 +436,15 @@ async function adminApi(adminPage, method, endpoint, body = null) {
 }
 
 async function fetchRaw(urlPath, headers = {}) {
+  const t0 = performance.now();
   const res = await fetch(WP_URL + urlPath, { headers, cache: 'no-store' });
   const body = await res.text();
+  const elapsedMs = Math.round(performance.now() - t0);
   return {
     status: res.status,
     headers: Object.fromEntries(res.headers.entries()),
     body,
+    elapsedMs,
   };
 }
 
@@ -453,13 +539,15 @@ async function readHomepageCards(page) {
 
 async function quoteOnHomepage(page, originName, destName) {
   await page.waitFor(`window.__AC_INSTANCES.length >= 2 && Boolean(document.querySelector('[data-quoter-submit]'))`, 25000);
-  return page.eval(`(async () => {
+  const t0 = performance.now();
+  const result = await page.eval(`(async () => {
     window.__CAPTURED_WA_URLS = [];
     window.__AC_INSTANCES[0].__selectPlace(${JSON.stringify(originName)});
     window.__AC_INSTANCES[1].__selectPlace(${JSON.stringify(destName)});
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 80));
+    const clickStart = performance.now();
     document.querySelector('[data-quoter-submit]').click();
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 160; i++) {
       const okEl = document.querySelector('[data-quote-result="true"]');
       const errEl = document.querySelector('[data-assisted-quote="true"]') ||
         Array.from(document.querySelectorAll('div')).find((d) => d.textContent && d.textContent.includes('Operamos con base en Tulum. Los traslados con origen fuera'));
@@ -467,6 +555,7 @@ async function quoteOnHomepage(page, originName, destName) {
         const bookBtn = okEl.querySelector('[data-quoter-book-btn="true"]');
         return {
           outcome: 'quoted',
+          submitToResultMs: Math.round(performance.now() - clickStart),
           priceMxn: okEl.getAttribute('data-quote-price-mxn'),
           priceUsd: okEl.getAttribute('data-quote-price-usd'),
           fxDate: okEl.getAttribute('data-quote-fx-date'),
@@ -479,13 +568,15 @@ async function quoteOnHomepage(page, originName, destName) {
       if (errEl) {
         return {
           outcome: 'blocked_or_assisted',
+          submitToResultMs: Math.round(performance.now() - clickStart),
           message: errEl.innerText.replace(/\\s+/g, ' ').trim(),
         };
       }
-      await new Promise((r) => setTimeout(r, 60));
+      await new Promise((r) => setTimeout(r, 50));
     }
-    return { outcome: 'timeout' };
+    return { outcome: 'timeout', submitToResultMs: Math.round(performance.now() - clickStart) };
   })()`);
+  return { ...result, totalElapsedMs: Math.round(performance.now() - t0) };
 }
 
 function getZoneIdByName(bootstrap, name) {
@@ -502,6 +593,10 @@ async function run() {
     ratesCycle: {},
   };
 
+  // Verificar que el navegador conserva el timeout de 8 segundos (no se enmascara ampliando el timeout)
+  const publishedRatesSrc = fs.readFileSync(path.join(REPO_ROOT, 'shared/published-rates.v3.js'), 'utf8');
+  assert(publishedRatesSrc.includes('var TIMEOUT_MS = 8000;'), 'Precheck: shared/published-rates.v3.js mantiene TIMEOUT_MS = 8000');
+
   // ════════════════════════════════════════════════════════════════════════
   // BLOQUE 1: PROTECCIÓN DEL DESPLIEGUE DE GUÍA Y llms.txt
   // ════════════════════════════════════════════════════════════════════════
@@ -509,6 +604,8 @@ async function run() {
   const pluginSurfaceFile = path.join(WP_ROOT, 'wp-content/plugins/onroute-transfer-rates/includes/class-public-surfaces.php');
   assert(fs.existsSync(pluginSurfaceFile), '1A: class-public-surfaces.php existe en disco aunque el plugin esté inactivo');
   const prevIndexHtml = fs.readFileSync(path.join(WP_ROOT, 'index.html'), 'utf8');
+  const prevGuideStatic = fs.readFileSync(path.join(WP_ROOT, 'guia-traslados-riviera-maya.html'), 'utf8');
+  const prevLlmsStatic = fs.readFileSync(path.join(WP_ROOT, 'llms.txt'), 'utf8');
   assert(prevIndexHtml.includes('/shared/published-rates.v2.js'), '1A: index.html inicial corresponde a la versión previa (2ce03e9)');
 
   const deployInactive = runCpanelDeploySequence();
@@ -524,13 +621,26 @@ async function run() {
     abortedBeforeIndexHtml: true,
     guideStatus: g1a.status,
     llmsStatus: l1a.status,
+    files: snapshotSurfaceFiles(),
     stderrSnippet: deployInactive.stderr.split('\n')[0] || '',
   };
 
-  console.log('\n=== 1B) ACTIVACIÓN DEL PLUGIN + FALLO DE UNA SOLA URL (/llms.txt) DURANTE EL CAMBIO ===');
-  setFxMock('ok', 19.00); // effective = 17.50 MXN/USD
+  console.log('\n=== 1B) PRIMER DESPLIEGUE CON COPIAS ESTÁTICAS + FALLO DE UNA URL (/llms.txt) ===');
+  setFxMock('ok', 19.00, 0, 0); // effective = 17.50 MXN/USD
   const impInfo = JSON.parse(activatePluginAndImportV1());
   assert(impInfo.version_number === 1 && impInfo.quotable_count === 4467, '1B: plugin activado y v1 importada (4,467 cotizables)');
+
+  // Esperar a que el refresco FX en segundo plano inicial complete $17.50 antes del cambio
+  let initFxReady = false;
+  for (let i = 0; i < 40; i++) {
+    const mInit = JSON.parse((await fetchRaw('/wp-json/onroute-rates/v1/public/matrix')).body);
+    if (mInit.fx && mInit.fx.available && mInit.fx.effective_rate === 17.5) {
+      initFxReady = true;
+      break;
+    }
+    await sleep(150);
+  }
+  assert(initFxReady, '1B: FX inicial ($17.50 MXN/USD) se pobló en segundo plano vía WP-Cron sin bloquear');
 
   // Inyectar fallo únicamente en la URL real /llms.txt tras retirar estáticos
   fs.writeFileSync(FAULT_FLAG, '1', 'utf8');
@@ -538,34 +648,37 @@ async function run() {
   fs.unlinkSync(FAULT_FLAG);
 
   assert(!deploySingleUrlFail.ok && deploySingleUrlFail.failedCmd.includes('deploy-switch-public-surfaces.sh'), '1B: despliegue abortó al fallar /llms.txt en verificación posterior');
-  assert(fs.readFileSync(path.join(WP_ROOT, 'index.html'), 'utf8') === prevIndexHtml, '1B: index.html NO se publicó tras fallo de una URL');
+  assert(fs.readFileSync(path.join(WP_ROOT, 'index.html'), 'utf8') === prevIndexHtml, '1B: index.html quedó intacto al fallar el primer despliegue');
   assert(fs.existsSync(path.join(WP_ROOT, 'guia-traslados-riviera-maya.html')) && fs.existsSync(path.join(WP_ROOT, 'llms.txt')), '1B: AMBAS copias estáticas fueron restauradas en public_html');
-  assert(fs.existsSync(path.join(BACKUP_DIR, 'guia-traslados-riviera-maya.html')) && fs.existsSync(path.join(BACKUP_DIR, 'llms.txt')), '1B: respaldos recuperables conservados fuera de public_html');
+  assert(fs.readFileSync(path.join(WP_ROOT, 'guia-traslados-riviera-maya.html'), 'utf8') === prevGuideStatic && fs.readFileSync(path.join(WP_ROOT, 'llms.txt'), 'utf8') === prevLlmsStatic, '1B: contenido restaurado coincide byte a byte con las copias previas a ese intento');
+  assert(fs.existsSync(path.join(BACKUP_DIR, 'guia-traslados-riviera-maya.html')) && fs.existsSync(path.join(BACKUP_DIR, 'llms.txt')), '1B: respaldos históricos conservados fuera de public_html');
   const g1b = await fetchRaw('/guia-traslados-riviera-maya.html');
   const l1b = await fetchRaw('/llms.txt');
-  assert(g1b.status === 200 && l1b.status === 200, '1B: tras el rollback automático, ambas URLs siguen operativas con HTTP 200');
+  assert(g1b.status === 200 && l1b.status === 200, '1B: tras el rollback del primer intento, ambas URLs siguen operativas con HTTP 200');
 
-  report.deployCases.case_1b_single_url_failure = {
+  report.deployCases.case_1b_first_deploy_single_url_failure = {
     deployOk: deploySingleUrlFail.ok,
-    bothRestored: true,
-    abortedBeforeIndexHtml: true,
+    bothStaticRestoredByteForByte: true,
+    indexHtmlUntouched: true,
     backupDirOutsidePublicHtml: !BACKUP_DIR.startsWith(WP_ROOT),
+    filesAfterRollback: snapshotSurfaceFiles(),
     guideStatusAfterRollback: g1b.status,
     llmsStatusAfterRollback: l1b.status,
+    deployStderrTail: deploySingleUrlFail.stderr.split('\n').slice(-4),
   };
 
-  console.log('\n=== 1C) CAMBIO EXITOSO (.cpanel.yml COMPLETO) ===');
+  console.log('\n=== 1C) PRIMER DESPLIEGUE EXITOSO (.cpanel.yml COMPLETO) ===');
   const deploySuccess = runCpanelDeploySequence();
-  assert(deploySuccess.ok, '1C: despliegue completo .cpanel.yml exitoso');
+  assert(deploySuccess.ok, '1C: primer despliegue completo .cpanel.yml exitoso');
   assert(!fs.existsSync(path.join(WP_ROOT, 'guia-traslados-riviera-maya.html')) && !fs.existsSync(path.join(WP_ROOT, 'llms.txt')), '1C: copias estáticas retiradas de public_html');
-  assert(fs.existsSync(path.join(BACKUP_DIR, 'guia-traslados-riviera-maya.html')) && fs.existsSync(path.join(BACKUP_DIR, 'llms.txt')), '1C: copias recuperables preservadas fuera de public_html');
+  assert(fs.existsSync(path.join(BACKUP_DIR, 'guia-traslados-riviera-maya.html')) && fs.existsSync(path.join(BACKUP_DIR, 'llms.txt')), '1C: respaldos históricos preservados fuera de public_html');
   const newIndexHtml = fs.readFileSync(path.join(WP_ROOT, 'index.html'), 'utf8');
   assert(newIndexHtml.includes('/shared/fx.v3.js') && newIndexHtml.includes('/shared/published-rates.v3.js') && newIndexHtml.includes('/shared/quoter.v3.jsx') && newIndexHtml.includes('/variations/v3-dense.v3.jsx'), '1C: nuevo index.html publicado con recursos v3');
 
-  report.deployCases.case_1c_switch_success = {
+  report.deployCases.case_1c_first_deploy_success = {
     deployOk: true,
     backupDir: BACKUP_DIR,
-    staticFilesRemovedFromPublicHtml: true,
+    filesAfterSwitch: snapshotSurfaceFiles(),
     newIndexPublished: true,
   };
 
@@ -600,9 +713,9 @@ async function run() {
     const baselineRevId = boot0.published_revision.id;
 
     // ════════════════════════════════════════════════════════════════════════
-    // BLOQUE 2: UNIFICACIÓN DE REFERENCIA EN DÓLARES (FX #1, FX #2 != 17.50, CAÍDAS)
+    // BLOQUE 2: FX NO BLOQUEANTE (> 8s ACUMULADOS) + RECUPERACIÓN EN SEGUNDO PLANO
     // ════════════════════════════════════════════════════════════════════════
-    console.log('\n=== 2A) FX #1: spot=19.00, margen=1.50 -> efectivo $17.50 MXN/USD (revisión v1) ===');
+    console.log('\n=== 2A) BASELINE FX #1: spot=19.00 -> efectivo $17.50 MXN/USD (revisión v1) ===');
     const mFx1 = await fetchRaw('/wp-json/onroute-rates/v1/public/matrix');
     const mFx1Json = JSON.parse(mFx1.body);
     const gFx1 = await fetchRaw('/guia-traslados-riviera-maya.html');
@@ -612,164 +725,231 @@ async function run() {
     assert(mFx1Json.version === 1 && mFx1Json.fx.available === true && mFx1Json.fx.effective_rate === 17.5 && Boolean(mFx1Json.fx.fetched_at_iso), '2A: matriz pública expone FX $17.50 con fecha real');
     assert(gFx1.status === 200 && gFx1.headers['x-onroute-fx-rate'] === '17.50' && gFx1Parsed.fxAvailable && gFx1Parsed.fxRate === '17.50', '2A: guía sin JS expone FX $17.50');
     assert(gFx1Parsed.rows['tqo-tulum-centro'].mxn === '$900 MXN' && gFx1Parsed.rows['tqo-tulum-centro'].usd === '$52 USD', '2A: guía sin JS TQO→Centro = $900 MXN / $52 USD');
-    assert(gFx1Parsed.rows['tqo-zona-hotelera'].usd === '$51 – $54 USD' && gFx1Parsed.rows['cun-zona-hotelera'].usd === '$148 – $164 USD', '2A: guía sin JS rangos USD coinciden a $17.50');
-    assert(gFx1Parsed.faqPage.mainEntity[0].acceptedAnswer.text.includes('$52 USD') && gFx1Parsed.faqPage.mainEntity[0].acceptedAnswer.text.includes('$17.50 MXN/USD'), '2A: JSON-LD FAQ incluye $52 USD y fecha/tasa $17.50');
-    assert(lFx1.status === 200 && lFx1.headers['x-onroute-fx-rate'] === '17.50' && lFx1.body.includes('$17.50 MXN/USD') && lFx1.body.includes('- TQO → Tulum Centro: $900 MXN (~$52 USD)'), '2A: llms.txt sin JS coincide a $17.50 con fecha visible');
-    assert(!gFx1.body.includes('/shared/fx.v2.js') && !gFx1.body.includes('/shared/fx.js'), '2A: guía HTML no carga scripts FX externos divergentes');
-
-    // ETag 304 con FX #1 sin cambios
-    const gFx1_304 = await fetchRaw('/guia-traslados-riviera-maya.html', { 'If-None-Match': gFx1.headers.etag });
-    const lFx1_304 = await fetchRaw('/llms.txt', { 'If-None-Match': lFx1.headers.etag });
-    assert(gFx1_304.status === 304 && lFx1_304.status === 304, '2A: ETags devuelven 304 sin cambios');
+    assert(lFx1.status === 200 && lFx1.headers['x-onroute-fx-rate'] === '17.50' && lFx1.body.includes('- TQO → Tulum Centro: $900 MXN (~$52 USD)'), '2A: llms.txt sin JS coincide a $17.50');
+    assert((await fetchRaw('/guia-traslados-riviera-maya.html', { 'If-None-Match': gFx1.headers.etag })).status === 304, '2A: ETag guía devuelve 304 sin cambios');
+    assert((await fetchRaw('/llms.txt', { 'If-None-Match': lFx1.headers.etag })).status === 304, '2A: ETag llms.txt devuelve 304 sin cambios');
 
     await normalCachePage.goto(WP_URL + '/');
     const homeFx1 = await readHomepageCards(normalCachePage);
     const quoteFx1 = await quoteOnHomepage(normalCachePage, 'Aeropuerto de Tulum', 'Centro Tulum');
     await guideCachePage.goto(WP_URL + '/guia-traslados-riviera-maya.html');
+    assert(homeFx1.cards['tqo-tulum-centro'].usdText === '~$52 USD' && quoteFx1.outcome === 'quoted' && quoteFx1.display === '$900 MXN' && quoteFx1.priceUsd === '52', '2A: portada y cotizador coinciden a $17.50 ($900 MXN / $52 USD)');
 
-    assert(homeFx1.cards['tqo-tulum-centro'].usdText === '~$52 USD' && decodeWaText(homeFx1.cards['tqo-tulum-centro'].waHref).includes('$900.00 pesos ($52.00 USD)'), '2A: portada y WhatsApp coinciden en $52 USD');
-    assert(homeFx1.fxNoteText.includes('$17.50 MXN/USD') && homeFx1.fxNoteText.includes(mFx1Json.fx.fetched_at_iso), '2A: pie de tarjetas muestra tasa y fecha del TC');
-    assert(quoteFx1.outcome === 'quoted' && quoteFx1.display === '$900 MXN' && quoteFx1.priceUsd === '52' && quoteFx1.fxNote.includes('$17.50 MXN/USD'), '2A: cotizador muestra $900 MXN, ≈ $52 USD y fecha del TC');
-
-    report.fxCases.fx1_17_50 = {
+    report.fxCases.fx1_baseline_17_50 = {
       mxnVersion: mFx1Json.version,
-      spot: 19.00,
       effectiveRate: mFx1Json.fx.effective_rate,
       fxDateIso: mFx1Json.fx.fetched_at_iso,
-      etagMatrix: mFx1.headers.etag,
-      etagGuide: gFx1.headers.etag,
-      etagLlms: lFx1.headers.etag,
-      tqoCentro: { mxn: '$900 MXN', quoterUsd: `$${quoteFx1.priceUsd} USD`, cardUsd: homeFx1.cards['tqo-tulum-centro'].usdText, waLine: decodeWaText(homeFx1.cards['tqo-tulum-centro'].waHref).split('\n')[2], guideUsd: gFx1Parsed.rows['tqo-tulum-centro'].usd, llmsLine: lFx1.body.match(/^- TQO → Tulum Centro:.*$/m)?.[0] },
-      tqoZonaHotelera: { mxn: '$890 – $935 MXN', cardUsd: homeFx1.cards['tqo-zona-hotelera'].usdText, guideUsd: gFx1Parsed.rows['tqo-zona-hotelera'].usd, llmsLine: lFx1.body.match(/^- TQO → Zona Hotelera.*$/m)?.[0] },
+      matrixMs: mFx1.elapsedMs,
+      guideMs: gFx1.elapsedMs,
+      llmsMs: lFx1.elapsedMs,
+      quoterSubmitMs: quoteFx1.submitToResultMs,
+      tqoCentro: { mxn: '$900 MXN', usd: '$52 USD' },
     };
 
-    console.log('\n=== 2B) FX #2 DISTINTO DE 17.50: spot=21.50 -> efectivo $20.00 MXN/USD (MISMA revisión MXN v1) ===');
-    await sleep(1100); // asegurar timestamp distinto para fecha del TC
-    setFxMock('ok', 21.50); // effective = 20.00 MXN/USD
-    const refFx2 = await adminApi(adminPage, 'POST', '/admin/fx/refresh');
-    assert(refFx2.ok && refFx2.data.fx.effective_rate === 20 && refFx2.data.fx.fetched_at_iso !== mFx1Json.fx.fetched_at_iso, '2B: FX refrescado a $20.00 MXN/USD con nueva fecha');
+    console.log('\n=== 2B) PROVEEDORES LENTOS (> 8s: 4.6s + 4.6s = 9.2s) CON TIPO DE CAMBIO ANTERIOR VÁLIDO ===');
+    const originalExpiredMysql = '2026-01-15 10:00:00';
+    const originalExpiredIso = '2026-01-15T10:00:00Z';
+    expireFxStateKeepOriginalDate(originalExpiredMysql);
+    clearFxMockLog();
+    // Configurar ambos proveedores para acumular 9,200 ms (> 8,000 ms que admite el navegador)
+    setFxMock('down', null, 4600, 4600);
 
-    // Pedir con ETag anterior de FX #1 -> DEBE devolver 200 (NO 304) aunque revisión MXN siga siendo v1
-    const mFx2 = await fetchRaw('/wp-json/onroute-rates/v1/public/matrix', { 'If-None-Match': mFx1.headers.etag });
-    const gFx2 = await fetchRaw('/guia-traslados-riviera-maya.html', { 'If-None-Match': gFx1.headers.etag });
-    const lFx2 = await fetchRaw('/llms.txt', { 'If-None-Match': lFx1.headers.etag });
-    assert(mFx2.status === 200 && gFx2.status === 200 && lFx2.status === 200, '2B: al cambiar solo el FX (v1 intacta), If-None-Match antiguo devuelve 200 en matriz, guía y llms.txt');
-    assert(mFx2.headers.etag !== mFx1.headers.etag && gFx2.headers.etag !== gFx1.headers.etag && lFx2.headers.etag !== lFx1.headers.etag, '2B: ETags rotaron al cambiar FX sin cambiar revisión MXN');
+    const mSlowHist = await fetchRaw('/wp-json/onroute-rates/v1/public/matrix');
+    const mSlowHistJson = JSON.parse(mSlowHist.body);
+    const gSlowHist = await fetchRaw('/guia-traslados-riviera-maya.html');
+    const gSlowHistParsed = parseGuideHtml(gSlowHist.body);
+    const lSlowHist = await fetchRaw('/llms.txt');
 
-    const mFx2Json = JSON.parse(mFx2.body);
+    assert(mSlowHist.status === 200 && mSlowHist.elapsedMs < 2000, `2B: /public/matrix respondió SIN esperar a proveedores lentos (${mSlowHist.elapsedMs} ms < 2000 ms vs 9200 ms proveedores)`);
+    assert(mSlowHistJson.version === 1 && mSlowHistJson.matrix['Aeropuerto de Tulum']['Centro Tulum'] === 900, '2B: matriz devolvió precio oficial MXN ($900) mientras FX se actualiza en segundo plano');
+    assert(mSlowHistJson.fx.available === true && mSlowHistJson.fx.status === 'stale_fallback' && mSlowHistJson.fx.effective_rate === 17.5 && mSlowHistJson.fx.fetched_at_iso === originalExpiredIso, '2B: matriz conserva tasa previa válida ($17.50) con su fecha original');
+    assert(gSlowHist.status === 200 && gSlowHist.elapsedMs < 2000 && gSlowHistParsed.fxDate === originalExpiredIso && gSlowHistParsed.rows['tqo-tulum-centro'].mxn === '$900 MXN' && gSlowHistParsed.rows['tqo-tulum-centro'].usd === '$52 USD', `2B: guía sin JS respondió rápido (${gSlowHist.elapsedMs} ms) con $900 MXN / $52 USD y fecha original`);
+    assert(lSlowHist.status === 200 && lSlowHist.elapsedMs < 2000 && lSlowHist.body.includes(originalExpiredIso) && lSlowHist.body.includes('- TQO → Tulum Centro: $900 MXN (~$52 USD)'), `2B: llms.txt sin JS respondió rápido (${lSlowHist.elapsedMs} ms) con fecha original`);
+
+    const navStart2b = performance.now();
+    await noCachePage.goto(WP_URL + '/');
+    const homeSlowHist = await readHomepageCards(noCachePage);
+    const homeReadyMs2b = Math.round(performance.now() - navStart2b);
+    const quoteSlowHist = await quoteOnHomepage(noCachePage, 'Aeropuerto de Tulum', 'Centro Tulum');
+
+    assert(homeReadyMs2b < 4000, `2B: portada cargó y verificó matriz rápido (${homeReadyMs2b} ms < 4000 ms, sin timeout de 8000 ms)`);
+    assert(quoteSlowHist.outcome === 'quoted' && quoteSlowHist.submitToResultMs < 2000, `2B: formulario real cotizó TQO→Centro en ${quoteSlowHist.submitToResultMs} ms SIN caer en «Cotización asistida»`);
+    assert(quoteSlowHist.display === '$900 MXN' && quoteSlowHist.priceUsd === '52' && quoteSlowHist.fxDate === originalExpiredIso, '2B: cotizador muestra $900 MXN, $52 USD y fecha original del TC previo');
+    assert(homeSlowHist.cards['tqo-tulum-centro'].mxnText === '$900 MXN' && homeSlowHist.cards['tqo-tulum-centro'].usdText === '~$52 USD' && homeSlowHist.fxNoteText.includes(originalExpiredIso), '2B: tarjetas de portada conservan $900 MXN / ~$52 USD con fecha original');
+
+    // Esperar a que el refresco lento en segundo plano (9.2s) termine y verificar que SÍ ejecutó ambos proveedores > 8s
+    let bgLog2b = [];
+    for (let i = 0; i < 60; i++) {
+      bgLog2b = readFxMockLog();
+      const bg = getFxBgState();
+      if (bgLog2b.length >= 2 && !bg.lock) break;
+      await sleep(300);
+    }
+    const bgTotalMs2b = bgLog2b.reduce((sum, r) => sum + (r.actual_elapsed_ms || 0), 0);
+    assert(bgLog2b.length === 2 && bgLog2b[0].path === '/primary' && bgLog2b[1].path === '/backup' && bgTotalMs2b >= 9000, `2B: segundo plano ejecutó exactamente 1x /primary + 1x /backup sin duplicados (${bgTotalMs2b} ms > 8000 ms) sin bloquear la cotización`);
+
+    report.fxCases.slow_providers_over_8s_with_prior_fx = {
+      configuredProviderDelaysMs: { primary: 4600, backup: 4600, combined: 9200 },
+      browserTimeoutMs: 8000,
+      backgroundProvidersExecuted: bgLog2b,
+      backgroundAccumulatedWaitMs: bgTotalMs2b,
+      publicResponseTimingsMs: {
+        matrixApi: mSlowHist.elapsedMs,
+        guideNoJs: gSlowHist.elapsedMs,
+        llmsNoJs: lSlowHist.elapsedMs,
+        homepageLoadAndMatrixReady: homeReadyMs2b,
+        quoterSubmitToResult: quoteSlowHist.submitToResultMs,
+      },
+      quoteOutcome: quoteSlowHist.outcome,
+      quoteMxn: quoteSlowHist.display,
+      quoteUsd: `$${quoteSlowHist.priceUsd} USD`,
+      preservedOriginalFxDateIso: quoteSlowHist.fxDate,
+      fxStatus: mSlowHistJson.fx.status,
+      guideHttpStatus: gSlowHist.status,
+      llmsHttpStatus: lSlowHist.status,
+    };
+
+    console.log('\n=== 2C) PROVEEDORES LENTOS (> 8s: 4.6s + 4.6s = 9.2s) SIN HISTORIAL DE TIPO DE CAMBIO ===');
+    clearFxStoredState();
+    clearFxMockLog();
+    setFxMock('down', null, 4600, 4600);
+
+    const mSlowNoHist = await fetchRaw('/wp-json/onroute-rates/v1/public/matrix');
+    const mSlowNoHistJson = JSON.parse(mSlowNoHist.body);
+    const gSlowNoHist = await fetchRaw('/guia-traslados-riviera-maya.html', { 'If-None-Match': gSlowHist.headers.etag });
+    const gSlowNoHistParsed = parseGuideHtml(gSlowNoHist.body);
+    const lSlowNoHist = await fetchRaw('/llms.txt', { 'If-None-Match': lSlowHist.headers.etag });
+
+    assert(mSlowNoHist.status === 200 && mSlowNoHist.elapsedMs < 2000, `2C: /public/matrix sin historial respondió rápido (${mSlowNoHist.elapsedMs} ms < 2000 ms vs 9200 ms proveedores)`);
+    assert(mSlowNoHistJson.version === 1 && mSlowNoHistJson.matrix['Aeropuerto de Tulum']['Centro Tulum'] === 900 && mSlowNoHistJson.fx.available === false && mSlowNoHistJson.fx.status === 'unavailable', '2C: matriz devuelve $900 MXN oficial y fx.available=false');
+    assert(gSlowNoHist.status === 200 && gSlowNoHist.elapsedMs < 2000 && gSlowNoHist.headers['x-onroute-fx-rate'] === 'unavailable' && !gSlowNoHistParsed.fxAvailable && !gSlowNoHistParsed.rows['tqo-tulum-centro'].hasUsdCell && gSlowNoHistParsed.rows['tqo-tulum-centro'].mxn === '$900 MXN', `2C: guía sin JS respondió rápido (${gSlowNoHist.elapsedMs} ms) mostrando únicamente MXN`);
+    assert(!gSlowNoHistParsed.enItems['tqo-tulum-centro'].text.includes('USD') && !gSlowNoHistParsed.faqPage.mainEntity[0].acceptedAnswer.text.includes('USD'), '2C: resumen EN y JSON-LD muestran solo MXN');
+    assert(lSlowNoHist.status === 200 && lSlowNoHist.elapsedMs < 2000 && lSlowNoHist.headers['x-onroute-fx-rate'] === 'unavailable' && !lSlowNoHist.body.includes('~$') && lSlowNoHist.body.includes('- TQO → Tulum Centro: $900 MXN · ~55 min'), `2C: llms.txt sin JS respondió rápido (${lSlowNoHist.elapsedMs} ms) mostrando únicamente MXN`);
+
+    const navStart2c = performance.now();
+    await noCachePage.goto(WP_URL + '/');
+    const homeSlowNoHist = await readHomepageCards(noCachePage);
+    const homeReadyMs2c = Math.round(performance.now() - navStart2c);
+    const quoteSlowNoHist = await quoteOnHomepage(noCachePage, 'Aeropuerto de Tulum', 'Centro Tulum');
+
+    assert(homeReadyMs2c < 4000, `2C: portada sin historial FX cargó y verificó matriz rápido (${homeReadyMs2c} ms < 4000 ms)`);
+    assert(quoteSlowNoHist.outcome === 'quoted' && quoteSlowNoHist.submitToResultMs < 2000, `2C: formulario real cotizó TQO→Centro en ${quoteSlowNoHist.submitToResultMs} ms SIN esperar a proveedores ni caer en «Cotización asistida»`);
+    assert(quoteSlowNoHist.display === '$900 MXN' && quoteSlowNoHist.priceUsd === '' && !quoteSlowNoHist.subDisplay.includes('USD') && !decodeWaText(quoteSlowNoHist.waUrl).includes('USD'), '2C: cotizador y WhatsApp muestran únicamente $900 MXN sin USD');
+    assert(homeSlowNoHist.cards['tqo-tulum-centro'].mxnText === '$900 MXN' && homeSlowNoHist.cards['tqo-tulum-centro'].usdText === '' && !decodeWaText(homeSlowNoHist.cards['tqo-tulum-centro'].waHref).includes('USD'), '2C: portada y WhatsApp muestran únicamente MXN sin USD');
+
+    let bgLog2c = [];
+    for (let i = 0; i < 60; i++) {
+      bgLog2c = readFxMockLog();
+      const bg = getFxBgState();
+      if (bgLog2c.length >= 2 && !bg.lock) break;
+      await sleep(300);
+    }
+    const bgTotalMs2c = bgLog2c.reduce((sum, r) => sum + (r.actual_elapsed_ms || 0), 0);
+    assert(bgLog2c.length === 2 && bgLog2c[0].path === '/primary' && bgLog2c[1].path === '/backup' && bgTotalMs2c >= 9000, `2C: segundo plano ejecutó exactamente 1x /primary + 1x /backup sin duplicados (${bgTotalMs2c} ms > 8000 ms) sin bloquear MXN`);
+
+    fs.writeFileSync(path.join(EVIDENCE_DIR, 'llms-mxn-only.txt'), lSlowNoHist.body, 'utf8');
+    report.fxCases.slow_providers_over_8s_without_history = {
+      configuredProviderDelaysMs: { primary: 4600, backup: 4600, combined: 9200 },
+      browserTimeoutMs: 8000,
+      backgroundProvidersExecuted: bgLog2c,
+      backgroundAccumulatedWaitMs: bgTotalMs2c,
+      publicResponseTimingsMs: {
+        matrixApi: mSlowNoHist.elapsedMs,
+        guideNoJs: gSlowNoHist.elapsedMs,
+        llmsNoJs: lSlowNoHist.elapsedMs,
+        homepageLoadAndMatrixReady: homeReadyMs2c,
+        quoterSubmitToResult: quoteSlowNoHist.submitToResultMs,
+      },
+      quoteOutcome: quoteSlowNoHist.outcome,
+      quoteMxn: quoteSlowNoHist.display,
+      quoteUsd: quoteSlowNoHist.priceUsd,
+      fxStatus: mSlowNoHistJson.fx.status,
+      etagMatrixMxnOnly: mSlowNoHist.headers.etag,
+      etagGuideMxnOnly: gSlowNoHist.headers.etag,
+      etagLlmsMxnOnly: lSlowNoHist.headers.etag,
+      guideHasUsdCol: gSlowNoHistParsed.rows['tqo-tulum-centro'].hasUsdCell,
+      llmsLine: lSlowNoHist.body.match(/^- TQO → Tulum Centro:.*$/m)?.[0],
+    };
+
+    console.log('\n=== 2D) RECUPERACIÓN DEL PROVEEDOR EN SEGUNDO PLANO (spot=21.50 -> $20.00 MXN/USD, MISMA REVISIÓN MXN v1) ===');
+    clearFxMockLog();
+    setFxMock('ok', 21.50, 50, 50); // effective = 20.00 MXN/USD
+    // Simular vencimiento de ventana de reintento sin tocar revisión MXN ni llamar endpoint admin
+    backdateFxLastAttemptAndClearLocks();
+    // Una lectura pública dispara automáticamente la actualización en segundo plano vía WP-Cron
+    const mTrigger = await fetchRaw('/wp-json/onroute-rates/v1/public/matrix');
+    assert(mTrigger.status === 200 && mTrigger.elapsedMs < 2000, `2D: lectura pública que dispara recuperación respondió de inmediato (${mTrigger.elapsedMs} ms)`);
+
+    let mRecovered = null;
+    let mRecoveredJson = null;
+    for (let i = 0; i < 40; i++) {
+      await sleep(150);
+      const r = await fetchRaw('/wp-json/onroute-rates/v1/public/matrix', { 'If-None-Match': mSlowNoHist.headers.etag });
+      if (r.status === 200) {
+        const j = JSON.parse(r.body);
+        if (j.fx && j.fx.available === true && j.fx.effective_rate === 20) {
+          mRecovered = r;
+          mRecoveredJson = j;
+          break;
+        }
+      }
+    }
+    assert(Boolean(mRecovered && mRecoveredJson), '2D: proveedor recuperado actualizó FX a $20.00 MXN/USD en segundo plano automáticamente');
+    assert(mRecoveredJson.version === 1, '2D: revisión MXN sigue siendo v1 (no cambió al actualizar USD)');
+
+    const gFx2 = await fetchRaw('/guia-traslados-riviera-maya.html', { 'If-None-Match': gSlowNoHist.headers.etag });
+    const lFx2 = await fetchRaw('/llms.txt', { 'If-None-Match': lSlowNoHist.headers.etag });
+    assert(gFx2.status === 200 && lFx2.status === 200, '2D: If-None-Match previo devuelve 200 al recuperarse el proveedor (caché invalidada sin cambiar MXN)');
+    assert(mRecovered.headers.etag !== mSlowNoHist.headers.etag && gFx2.headers.etag !== gSlowNoHist.headers.etag && lFx2.headers.etag !== lSlowNoHist.headers.etag, '2D: ETags rotaron en matriz, guía y llms.txt tras recuperación en segundo plano');
+    assert((await fetchRaw('/guia-traslados-riviera-maya.html', { 'If-None-Match': gFx2.headers.etag })).status === 304, '2D: nuevo ETag guía devuelve 304');
+    assert((await fetchRaw('/llms.txt', { 'If-None-Match': lFx2.headers.etag })).status === 304, '2D: nuevo ETag llms.txt devuelve 304');
+
     const gFx2Parsed = parseGuideHtml(gFx2.body);
-    const fx2DateIso = mFx2Json.fx.fetched_at_iso;
+    const fx2DateIso = mRecoveredJson.fx.fetched_at_iso;
+    assert(gFx2Parsed.version === '1' && gFx2Parsed.fxRate === '20.00' && gFx2Parsed.fxDate === fx2DateIso, '2D: guía sin JS sigue en v1 con FX $20.00 y fecha nueva');
+    assert(gFx2Parsed.rows['tqo-tulum-centro'].mxn === '$900 MXN' && gFx2Parsed.rows['tqo-tulum-centro'].usd === '$45 USD' && gFx2Parsed.rows['tqo-zona-hotelera'].usd === '$45 – $47 USD', '2D: guía sin JS actualizó USD a $20.00');
+    assert(gFx2Parsed.enItems['tqo-tulum-centro'].text.includes('~$45 USD') && gFx2Parsed.faqPage.mainEntity[0].acceptedAnswer.text.includes('$45 USD'), '2D: resumen EN y JSON-LD actualizados a $20.00');
+    assert(lFx2.body.includes('$20.00 MXN/USD') && lFx2.body.includes(fx2DateIso) && lFx2.body.includes('- TQO → Tulum Centro: $900 MXN (~$45 USD)'), '2D: llms.txt sin JS actualizado a $20.00');
 
-    assert(mFx2Json.version === 1 && mFx2Json.fx.effective_rate === 20, '2B: matriz sigue en v1 pero ahora con FX $20.00');
-    assert(gFx2Parsed.version === '1' && gFx2Parsed.fxRate === '20.00' && gFx2Parsed.fxDate === fx2DateIso, '2B: guía sin JS sigue en v1 con FX $20.00 y nueva fecha');
-    assert(gFx2Parsed.rows['tqo-tulum-centro'].mxn === '$900 MXN' && gFx2Parsed.rows['tqo-tulum-centro'].usd === '$45 USD', '2B: guía sin JS TQO→Centro actualizado a $45 USD');
-    assert(gFx2Parsed.rows['tqo-zona-hotelera'].usd === '$45 – $47 USD' && gFx2Parsed.rows['cun-tulum-centro'].usd === '$125 USD' && gFx2Parsed.rows['cun-zona-hotelera'].usd === '$129 – $144 USD', '2B: guía sin JS rangos actualizados a $20.00');
-    assert(gFx2Parsed.enItems['tqo-tulum-centro'].text.includes('~$45 USD') && gFx2Parsed.faqPage.mainEntity[0].acceptedAnswer.text.includes('$45 USD') && gFx2Parsed.faqPage.mainEntity[4].acceptedAnswer.text.includes('~$45–$47 USD'), '2B: resumen EN y JSON-LD FAQ actualizados a $20.00');
-    assert(lFx2.body.includes('$20.00 MXN/USD') && lFx2.body.includes(fx2DateIso) && lFx2.body.includes('- TQO → Tulum Centro: $900 MXN (~$45 USD)') && lFx2.body.includes('- TQO → Zona Hotelera de Tulum (Zonas 1 a 5): $890 – $935 MXN (~$45–$47 USD)'), '2B: llms.txt sin JS actualizado a $20.00 con nueva fecha');
-
-    // ETag nuevo devuelve 304
-    const gFx2_304 = await fetchRaw('/guia-traslados-riviera-maya.html', { 'If-None-Match': gFx2.headers.etag });
-    const lFx2_304 = await fetchRaw('/llms.txt', { 'If-None-Match': lFx2.headers.etag });
-    assert(gFx2_304.status === 304 && lFx2_304.status === 304, '2B: nuevo ETag de FX #2 devuelve 304 al revalidar');
-
-    // Recarga con caché normal en portada y guía
     await normalCachePage.reload(false);
     const homeFx2 = await readHomepageCards(normalCachePage);
     const quoteFx2 = await quoteOnHomepage(normalCachePage, 'Aeropuerto de Tulum', 'Centro Tulum');
     await guideCachePage.reload(false);
     const guideFx2Resp = guideCachePage.responses.find((r) => r.path === '/guia-traslados-riviera-maya.html');
 
-    assert(homeFx2.cards['tqo-tulum-centro'].usdText === '~$45 USD' && decodeWaText(homeFx2.cards['tqo-tulum-centro'].waHref).includes('$900.00 pesos ($45.00 USD)'), '2B: portada y WhatsApp actualizados a $45 USD con caché normal');
-    assert(homeFx2.cards['tqo-zona-hotelera'].usdText === '~$45 – $47 USD' && decodeWaText(homeFx2.cards['tqo-zona-hotelera'].waHref).includes('$890.00 – $935.00 pesos ($45.00 – $47.00 USD)'), '2B: tarjeta rango y WhatsApp actualizados a $45 – $47 USD');
-    assert(quoteFx2.priceUsd === '45' && quoteFx2.fxDate === fx2DateIso, '2B: cotizador actualizado a $45 USD con fecha de FX #2');
-    assert(guideFx2Resp?.status === 200 && guideFx2Resp?.fxRate === '20.00', '2B: guía en navegador con caché normal recibió 200 con X-OnRoute-FX-Rate: 20.00');
+    assert(homeFx2.version === 1 && homeFx2.cards['tqo-tulum-centro'].usdText === '~$45 USD' && decodeWaText(homeFx2.cards['tqo-tulum-centro'].waHref).includes('$900.00 pesos ($45.00 USD)'), '2D: portada y WhatsApp (caché normal) actualizados a $45 USD');
+    assert(quoteFx2.outcome === 'quoted' && quoteFx2.display === '$900 MXN' && quoteFx2.priceUsd === '45' && quoteFx2.fxDate === fx2DateIso, '2D: cotizador actualizado a $45 USD con nueva fecha FX');
+    assert(guideFx2Resp?.status === 200 && guideFx2Resp?.fxRate === '20.00', '2D: guía en navegador (caché normal) revalidó con 200 y X-OnRoute-FX-Rate: 20.00');
 
-    report.fxCases.fx2_20_00 = {
-      mxnVersion: mFx2Json.version,
+    report.fxCases.provider_recovery_background_20_00 = {
+      mxnVersionUnchanged: mRecoveredJson.version,
       spot: 21.50,
-      effectiveRate: mFx2Json.fx.effective_rate,
+      effectiveRate: mRecoveredJson.fx.effective_rate,
       fxDateIso: fx2DateIso,
       etagRotated: true,
-      etagMatrix: mFx2.headers.etag,
+      etagMatrix: mRecovered.headers.etag,
       etagGuide: gFx2.headers.etag,
       etagLlms: lFx2.headers.etag,
-      tqoCentro: { mxn: '$900 MXN', quoterUsd: `$${quoteFx2.priceUsd} USD`, cardUsd: homeFx2.cards['tqo-tulum-centro'].usdText, waLine: decodeWaText(homeFx2.cards['tqo-tulum-centro'].waHref).split('\n')[2], guideUsd: gFx2Parsed.rows['tqo-tulum-centro'].usd, llmsLine: lFx2.body.match(/^- TQO → Tulum Centro:.*$/m)?.[0] },
-      tqoZonaHotelera: { mxn: '$890 – $935 MXN', cardUsd: homeFx2.cards['tqo-zona-hotelera'].usdText, guideUsd: gFx2Parsed.rows['tqo-zona-hotelera'].usd, llmsLine: lFx2.body.match(/^- TQO → Zona Hotelera.*$/m)?.[0] },
-      cunCentro: { mxn: '$2,500 MXN', cardUsd: homeFx2.cards['cun-tulum-centro'].usdText, guideUsd: gFx2Parsed.rows['cun-tulum-centro'].usd, llmsLine: lFx2.body.match(/^- CUN → Tulum Centro:.*$/m)?.[0] },
-      cunZonaHotelera: { mxn: '$2,575 – $2,865 MXN', cardUsd: homeFx2.cards['cun-zona-hotelera'].usdText, guideUsd: gFx2Parsed.rows['cun-zona-hotelera'].usd, llmsLine: lFx2.body.match(/^- CUN → Zona Hotelera.*$/m)?.[0] },
-    };
-
-    console.log('\n=== 2C) CAÍDA DEL PROVEEDOR CON ÚLTIMO TC VÁLIDO ($20.00 + fecha original) ===');
-    setFxMock('down', null);
-    const refStale = await adminApi(adminPage, 'POST', '/admin/fx/refresh');
-    assert(refStale.ok && refStale.data.fx.status === 'stale_fallback' && refStale.data.fx.available === true && refStale.data.fx.effective_rate === 20 && refStale.data.fx.fetched_at_iso === fx2DateIso, '2C: ante caída, conserva último TC válido ($20.00) con su fecha original');
-
-    const gStale = await fetchRaw('/guia-traslados-riviera-maya.html');
-    const gStaleParsed = parseGuideHtml(gStale.body);
-    const lStale = await fetchRaw('/llms.txt');
-    await noCachePage.goto(WP_URL + '/');
-    const homeStale = await readHomepageCards(noCachePage);
-    const quoteStale = await quoteOnHomepage(noCachePage, 'Aeropuerto de Tulum', 'Centro Tulum');
-
-    assert(gStaleParsed.fxStatus === 'stale_fallback' && gStaleParsed.fxRate === '20.00' && gStaleParsed.fxDate === fx2DateIso && gStaleParsed.rows['tqo-tulum-centro'].usd === '$45 USD', '2C: guía sin JS conserva $45 USD con fecha original y estado stale_fallback');
-    assert(lStale.body.includes('$20.00 MXN/USD') && lStale.body.includes(fx2DateIso) && lStale.body.includes('último tipo de cambio válido'), '2C: llms.txt sin JS conserva $20.00 y fecha original');
-    assert(homeStale.cards['tqo-tulum-centro'].usdText === '~$45 USD' && homeStale.fxNoteText.includes(fx2DateIso) && quoteStale.priceUsd === '45', '2C: portada, WhatsApp y cotizador conservan $45 USD con fecha original');
-
-    report.fxCases.provider_down_with_last_valid = {
-      status: refStale.data.fx.status,
-      effectiveRate: refStale.data.fx.effective_rate,
-      preservedDateIso: refStale.data.fx.fetched_at_iso,
-      quoterUsd: `$${quoteStale.priceUsd} USD`,
-      cardUsd: homeStale.cards['tqo-tulum-centro'].usdText,
-      guideUsd: gStaleParsed.rows['tqo-tulum-centro'].usd,
-      llmsLine: lStale.body.match(/^- TQO → Tulum Centro:.*$/m)?.[0],
-    };
-
-    console.log('\n=== 2D) CAÍDA DEL PROVEEDOR SIN TC VÁLIDO PREVIO (SOLO MXN EN TODAS LAS SUPERFICIES) ===');
-    clearFxStoredState();
-    const refUnavail = await adminApi(adminPage, 'POST', '/admin/fx/refresh');
-    assert(refUnavail.ok && refUnavail.data.fx.status === 'unavailable' && refUnavail.data.fx.available === false && refUnavail.data.fx.effective_rate === null, '2D: sin TC previo y proveedor caído -> available=false');
-
-    const gMxnOnly = await fetchRaw('/guia-traslados-riviera-maya.html', { 'If-None-Match': gStale.headers.etag });
-    const lMxnOnly = await fetchRaw('/llms.txt', { 'If-None-Match': lStale.headers.etag });
-    assert(gMxnOnly.status === 200 && lMxnOnly.status === 200 && gMxnOnly.headers['x-onroute-fx-rate'] === 'unavailable' && lMxnOnly.headers['x-onroute-fx-rate'] === 'unavailable', '2D: guía y llms.txt rotan ETag y responden 200 con X-OnRoute-FX-Rate: unavailable');
-
-    const gMxnParsed = parseGuideHtml(gMxnOnly.body);
-    assert(!gMxnParsed.fxAvailable && !gMxnParsed.rows['tqo-tulum-centro'].hasUsdCell && gMxnParsed.rows['tqo-tulum-centro'].mxn === '$900 MXN', '2D: guía sin JS omite columna USD y muestra únicamente MXN');
-    assert(!gMxnParsed.enItems['tqo-tulum-centro'].text.includes('USD') && !gMxnParsed.faqPage.mainEntity[0].acceptedAnswer.text.includes('USD') && !gMxnParsed.faqPage.mainEntity[4].acceptedAnswer.text.includes('USD'), '2D: resumen EN y JSON-LD FAQ muestran solo MXN (cero montos USD)');
-    assert(!lMxnOnly.body.includes('~$') && lMxnOnly.body.includes('- TQO → Tulum Centro: $900 MXN · ~55 min') && lMxnOnly.body.includes('- TQO → Zona Hotelera de Tulum (Zonas 1 a 5): $890 – $935 MXN · ~1h 15m'), '2D: llms.txt sin JS muestra únicamente MXN');
-
-    await normalCachePage.reload(false);
-    const homeMxnOnly = await readHomepageCards(normalCachePage);
-    const quoteMxnOnly = await quoteOnHomepage(normalCachePage, 'Aeropuerto de Tulum', 'Centro Tulum');
-
-    assert(homeMxnOnly.cards['tqo-tulum-centro'].mxnText === '$900 MXN' && homeMxnOnly.cards['tqo-tulum-centro'].usdText === '' && !decodeWaText(homeMxnOnly.cards['tqo-tulum-centro'].waHref).includes('USD'), '2D: portada y WhatsApp muestran únicamente MXN sin USD');
-    assert(quoteMxnOnly.display === '$900 MXN' && quoteMxnOnly.priceUsd === '' && !quoteMxnOnly.subDisplay.includes('USD') && !decodeWaText(quoteMxnOnly.waUrl).includes('USD'), '2D: cotizador y WhatsApp muestran únicamente MXN sin USD');
-
-    fs.writeFileSync(path.join(EVIDENCE_DIR, 'llms-mxn-only.txt'), lMxnOnly.body, 'utf8');
-    report.fxCases.provider_down_no_prior_fx = {
-      status: refUnavail.data.fx.status,
-      available: false,
-      etagGuide: gMxnOnly.headers.etag,
-      etagLlms: lMxnOnly.headers.etag,
-      quoterDisplay: quoteMxnOnly.display,
-      quoterSub: quoteMxnOnly.subDisplay,
-      cardMxn: homeMxnOnly.cards['tqo-tulum-centro'].mxnText,
-      cardUsd: homeMxnOnly.cards['tqo-tulum-centro'].usdText,
-      waLine: decodeWaText(homeMxnOnly.cards['tqo-tulum-centro'].waHref).split('\n')[2],
-      guideHasUsdCol: gMxnParsed.rows['tqo-tulum-centro'].hasUsdCell,
-      llmsLine: lMxnOnly.body.match(/^- TQO → Tulum Centro:.*$/m)?.[0],
+      tqoCentro: {
+        mxn: '$900 MXN',
+        quoterUsd: `$${quoteFx2.priceUsd} USD`,
+        cardUsd: homeFx2.cards['tqo-tulum-centro'].usdText,
+        waLine: decodeWaText(homeFx2.cards['tqo-tulum-centro'].waHref).split('\n')[2],
+        guideUsd: gFx2Parsed.rows['tqo-tulum-centro'].usd,
+        llmsLine: lFx2.body.match(/^- TQO → Tulum Centro:.*$/m)?.[0],
+      },
+      tqoZonaHotelera: {
+        mxn: '$890 – $935 MXN',
+        cardUsd: homeFx2.cards['tqo-zona-hotelera'].usdText,
+        guideUsd: gFx2Parsed.rows['tqo-zona-hotelera'].usd,
+        llmsLine: lFx2.body.match(/^- TQO → Zona Hotelera.*$/m)?.[0],
+      },
     };
 
     // ════════════════════════════════════════════════════════════════════════
-    // BLOQUE 3: REPETIR PUBLICACIÓN (v2 + 2o deploy cPanel), BLOQUEADA (v3) Y REVERSIÓN (v4)
-    //           CON FX ACTIVO A $20.00 MXN/USD (spot=21.50)
+    // BLOQUE 3: PUBLICACIÓN v2 + CASO 1D (2o DEPLOY DINÁMICO FALLIDO) + v3 BLOQUEADA + v4 REVERSIÓN
     // ════════════════════════════════════════════════════════════════════════
-    console.log('\n=== 3A) RESTAURAR FX $20.00 + BORRADOR PRIVADO + PUBLICACIÓN v2 + SEGUNDO DEPLOY CPANEL ===');
-    setFxMock('ok', 21.50);
-    const refBack = await adminApi(adminPage, 'POST', '/admin/fx/refresh');
-    assert(refBack.ok && refBack.data.fx.effective_rate === 20, '3A: FX restaurado a $20.00 MXN/USD');
-
+    console.log('\n=== 3A) BORRADOR PRIVADO + PUBLICACIÓN v2 (IMPORTES DISTINTOS AL RESPALDO HISTÓRICO) ===');
     // Borrador privado TQO -> Centro Tulum = 1050
     const draftRes = await adminApi(adminPage, 'PUT', `/admin/rates/${idTQO}/${idCentro}`, { amount: '1050' });
     assert(draftRes.ok && draftRes.data.saved.draft_mxn === 1050, '3A: borrador individual TQO→Centro = $1,050 guardado');
@@ -794,25 +974,74 @@ async function run() {
       preview_token: prevV2.preview_token,
       expected_active_revision_id: prevV2.active_revision_id,
     });
-    assert(pubV2.status === 201 && pubV2.data.published.version_number === 2, '3A: publicada revisión v2');
+    assert(pubV2.status === 201 && pubV2.data.published.version_number === 2, '3A: publicada revisión v2 (importes distintos al respaldo histórico)');
 
-    // SEGUNDO DESPLIEGUE EXITOSO DE cPanel: no debe restaurar precios estáticos
-    const deploySecond = runCpanelDeploySequence();
-    assert(deploySecond.ok, '3A: segundo despliegue exitoso de .cpanel.yml');
-    assert(!fs.existsSync(path.join(WP_ROOT, 'guia-traslados-riviera-maya.html')) && !fs.existsSync(path.join(WP_ROOT, 'llms.txt')), '3A: segundo despliegue NO restauró copias estáticas en public_html');
-    assert(fs.existsSync(path.join(BACKUP_DIR, 'guia-traslados-riviera-maya.html')) && fs.existsSync(path.join(BACKUP_DIR, 'llms.txt')), '3A: respaldos fuera de public_html siguen intactos');
+    console.log('\n=== 1D) SEGUNDO DESPLIEGUE CON AMBAS URLs YA DINÁMICAS + RESPALDOS HISTÓRICOS + FALLO TEMPORAL EN /llms.txt ===');
+    // Colocar marcador verificable en index.html actual para comprobar que NO se sobrescribe al fallar el segundo despliegue
+    const indexMarker = '\n<!-- onroute-pre-second-deploy-marker -->\n';
+    const indexBeforeSecondFail = fs.readFileSync(path.join(WP_ROOT, 'index.html'), 'utf8') + indexMarker;
+    fs.writeFileSync(path.join(WP_ROOT, 'index.html'), indexBeforeSecondFail, 'utf8');
+
+    const filesBefore1d = snapshotSurfaceFiles();
+    assert(!filesBefore1d.publicHtmlGuideExists && !filesBefore1d.publicHtmlLlmsExists, '1D: antes del segundo despliegue, ambas URLs son dinámicas (0 archivos estáticos en public_html)');
+    assert(filesBefore1d.backupDirFiles.includes('guia-traslados-riviera-maya.html') && filesBefore1d.backupDirFiles.includes('llms.txt'), '1D: existen respaldos históricos en disco fuera de public_html');
+
+    // Forzar fallo temporal únicamente en /llms.txt y ejecutar .cpanel.yml
+    fs.writeFileSync(FAULT_FLAG, '1', 'utf8');
+    const deploySecondFail = runCpanelDeploySequence();
+
+    const filesDuringFault1d = snapshotSurfaceFiles();
+    assert(!deploySecondFail.ok && deploySecondFail.failedCmd.includes('deploy-switch-public-surfaces.sh'), '1D: segundo despliegue se detuvo al fallar /llms.txt');
+    assert(fs.readFileSync(path.join(WP_ROOT, 'index.html'), 'utf8').includes('onroute-pre-second-deploy-marker'), '1D: index.html NO se publicó tras fallo del segundo despliegue');
+    assert(!filesDuringFault1d.publicHtmlGuideExists && !filesDuringFault1d.publicHtmlLlmsExists, '1D: NO reapareció ningún archivo estático en public_html tras el fallo');
+    assert(filesDuringFault1d.backupDirFiles.includes('guia-traslados-riviera-maya.html') && filesDuringFault1d.backupDirFiles.includes('llms.txt'), '1D: respaldos históricos siguen intactos fuera de public_html');
+
+    // Retirar fallo temporal y comprobar que ambas URLs responden desde WordPress con la revisión vigente v2 (NO respaldo viejo)
+    fs.unlinkSync(FAULT_FLAG);
+    const gAfter1dClear = await fetchRaw('/guia-traslados-riviera-maya.html');
+    const lAfter1dClear = await fetchRaw('/llms.txt');
+    const gAfter1dParsed = parseGuideHtml(gAfter1dClear.body);
+    const filesAfter1dClear = snapshotSurfaceFiles();
+
+    assert(!filesAfter1dClear.publicHtmlGuideExists && !filesAfter1dClear.publicHtmlLlmsExists, '1D: al retirar el fallo sigue sin existir ningún archivo estático en public_html');
+    assert(gAfter1dClear.status === 200 && gAfter1dClear.headers['x-onroute-rates-version'] === '2' && gAfter1dParsed.rows['tqo-tulum-centro'].mxn === '$1,050 MXN' && gAfter1dParsed.rows['tqo-tulum-centro'].usd === '$53 USD', '1D: al retirar fallo, guía responde 200 desde WordPress con revisión vigente v2 ($1,050 MXN / $53 USD)');
+    assert(lAfter1dClear.status === 200 && lAfter1dClear.headers['x-onroute-rates-version'] === '2' && lAfter1dClear.body.includes('Revisión publicada:** v2') && lAfter1dClear.body.includes('- TQO → Tulum Centro: $1,050 MXN (~$53 USD)'), '1D: al retirar fallo, llms.txt responde 200 desde WordPress con revisión vigente v2 ($1,050 MXN / ~$53 USD)');
+
+    // Segundo despliegue limpio sin fallo -> ahora sí publica index.html y mantiene ambas URLs dinámicas
+    const deploySecondClean = runCpanelDeploySequence();
+    assert(deploySecondClean.ok, '1D: segundo despliegue limpio (sin fallo) completado');
+    assert(!fs.readFileSync(path.join(WP_ROOT, 'index.html'), 'utf8').includes('onroute-pre-second-deploy-marker'), '1D: despliegue limpio sí publicó el index.html actualizado');
+    assert(!fs.existsSync(path.join(WP_ROOT, 'guia-traslados-riviera-maya.html')) && !fs.existsSync(path.join(WP_ROOT, 'llms.txt')), '1D: despliegue limpio mantiene 0 archivos estáticos en public_html');
+
+    report.deployCases.case_1d_second_deploy_dynamic_failure = {
+      activeVersionDuringAttempt: 2,
+      deployFailedOk: deploySecondFail.ok,
+      indexHtmlUnchangedDuringFailure: true,
+      filesBeforeAttempt: filesBefore1d,
+      filesAfterFailedAttempt: filesDuringFault1d,
+      deployStderrTail: deploySecondFail.stderr.split('\n').slice(-4),
+      afterClearingFault: {
+        files: filesAfter1dClear,
+        guideStatus: gAfter1dClear.status,
+        guideRatesVersionHeader: gAfter1dClear.headers['x-onroute-rates-version'],
+        guideTqoCentro: `${gAfter1dParsed.rows['tqo-tulum-centro'].mxn} / ${gAfter1dParsed.rows['tqo-tulum-centro'].usd}`,
+        llmsStatus: lAfter1dClear.status,
+        llmsRatesVersionHeader: lAfter1dClear.headers['x-onroute-rates-version'],
+        llmsTqoCentroLine: lAfter1dClear.body.match(/^- TQO → Tulum Centro:.*$/m)?.[0],
+      },
+      subsequentCleanDeployOk: deploySecondClean.ok,
+    };
 
     const mV2 = await fetchRaw('/wp-json/onroute-rates/v1/public/matrix');
     const mV2Json = JSON.parse(mV2.body);
-    const gV2 = await fetchRaw('/guia-traslados-riviera-maya.html');
-    const gV2Parsed = parseGuideHtml(gV2.body);
-    const lV2 = await fetchRaw('/llms.txt');
+    const gV2 = gAfter1dClear;
+    const gV2Parsed = gAfter1dParsed;
+    const lV2 = lAfter1dClear;
 
     assert(mV2Json.version === 2 && mV2Json.matrix['Aeropuerto de Tulum']['Centro Tulum'] === 1050, '3A: matriz v2 = 1050');
-    assert(gV2Parsed.version === '2' && gV2Parsed.rows['tqo-tulum-centro'].mxn === '$1,050 MXN' && gV2Parsed.rows['tqo-tulum-centro'].usd === '$53 USD', '3A: guía v2 (sin JS) TQO→Centro = $1,050 MXN / $53 USD');
     assert(gV2Parsed.rows['tqo-zona-hotelera'].mxn === '$990 – $1,035 MXN' && gV2Parsed.rows['tqo-zona-hotelera'].usd === '$50 – $52 USD', '3A: guía v2 (sin JS) TQO→ZH = $990 – $1,035 MXN / $50 – $52 USD');
     assert(gV2Parsed.rows['cun-zona-hotelera'].mxn === '$2,675 – $2,965 MXN' && gV2Parsed.rows['cun-zona-hotelera'].usd === '$134 – $149 USD', '3A: guía v2 (sin JS) CUN→ZH = $2,675 – $2,965 MXN / $134 – $149 USD');
-    assert(lV2.body.includes('Revisión publicada:** v2') && lV2.body.includes('- TQO → Tulum Centro: $1,050 MXN (~$53 USD)') && lV2.body.includes('- TQO → Zona Hotelera de Tulum (Zonas 1 a 5): $990 – $1,035 MXN (~$50–$52 USD)') && lV2.body.includes('- CUN → Zona Hotelera de Tulum (Zonas 1 a 5): $2,675 – $2,965 MXN (~$134–$149 USD)'), '3A: llms.txt v2 (sin JS) coincide exactamente en MXN y USD');
+    assert(lV2.body.includes('- TQO → Zona Hotelera de Tulum (Zonas 1 a 5): $990 – $1,035 MXN (~$50–$52 USD)') && lV2.body.includes('- CUN → Zona Hotelera de Tulum (Zonas 1 a 5): $2,675 – $2,965 MXN (~$134–$149 USD)'), '3A: llms.txt v2 (sin JS) coincide exactamente en MXN y USD');
 
     await normalCachePage.reload(false);
     const homeV2 = await readHomepageCards(normalCachePage);
@@ -869,11 +1098,6 @@ async function run() {
 
     fs.writeFileSync(path.join(EVIDENCE_DIR, 'llms-v4-fx20.txt'), lV4.body, 'utf8');
 
-    report.deployCases.case_1d_second_deploy = {
-      deployOk: deploySecond.ok,
-      staticFilesRestored: false,
-      activeVersionAfterSecondDeploy: mV2Json.version,
-    };
     report.ratesCycle = {
       v2_published_fx20: {
         version: 2,

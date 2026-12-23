@@ -33,16 +33,31 @@ mkdir -p "$STAGE_DIR/mysql/data" "$WP_ROOT" "$EVIDENCE_DIR"
 MYSQL_PID=""
 PHP_PID=""
 FX_PID=""
+kill_tree() {
+  local pid="$1"
+  if [ -n "$pid" ]; then
+    pkill -TERM -P "$pid" 2>/dev/null || true
+    kill -TERM "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+}
 cleanup() {
   if [ "$KEEP_ALIVE" = "1" ]; then
     echo "Entorno de pruebas activo en http://127.0.0.1:${WP_PORT} (PHP PID=${PHP_PID}, MySQL PID=${MYSQL_PID}, FX PID=${FX_PID})"
     return
   fi
-  if [ -n "$PHP_PID" ]; then kill "$PHP_PID" 2>/dev/null || true; wait "$PHP_PID" 2>/dev/null || true; fi
-  if [ -n "$FX_PID" ]; then kill "$FX_PID" 2>/dev/null || true; wait "$FX_PID" 2>/dev/null || true; fi
-  if [ -n "$MYSQL_PID" ]; then kill "$MYSQL_PID" 2>/dev/null || true; wait "$MYSQL_PID" 2>/dev/null || true; fi
+  kill_tree "$PHP_PID"
+  kill_tree "$FX_PID"
+  kill_tree "$MYSQL_PID"
+  pkill -TERM -f "php -S 127.0.0.1:${WP_PORT}" 2>/dev/null || true
+  pkill -TERM -f "php -S 127.0.0.1:${FX_PORT}" 2>/dev/null || true
 }
 trap cleanup EXIT
+
+# Limpiar workers huérfanos de corridas previas en los puertos de staging
+pkill -TERM -f "php -S 127.0.0.1:${WP_PORT}" 2>/dev/null || true
+pkill -TERM -f "php -S 127.0.0.1:${FX_PORT}" 2>/dev/null || true
+sleep 0.3
 
 echo "1) Extrayendo WordPress oficial desde $WP_TAR en $WP_ROOT..."
 tar -xzf "$WP_TAR" -C "$STAGE_DIR"
@@ -64,17 +79,48 @@ done
 
 # Servidor mock local de proveedor FX (controlado por archivo JSON en $STAGE_DIR/fx-mock-state.json)
 FX_MOCK_STATE="$STAGE_DIR/fx-mock-state.json"
-echo '{"mode":"ok","spot":19.00}' > "$FX_MOCK_STATE"
+FX_MOCK_LOG="$STAGE_DIR/fx-mock-requests.jsonl"
+echo '{"mode":"ok","spot":19.00,"primary_delay_ms":0,"backup_delay_ms":0}' > "$FX_MOCK_STATE"
+: > "$FX_MOCK_LOG"
 
 cat > "$STAGE_DIR/fx-mock-server.php" <<PHP
 <?php
 \$stateFile = '$FX_MOCK_STATE';
+\$logFile = '$FX_MOCK_LOG';
+\$uri = parse_url(\$_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 \$raw = @file_get_contents(\$stateFile);
 \$cfg = is_string(\$raw) ? json_decode(\$raw, true) : ['mode' => 'down'];
-if (!is_array(\$cfg) || (\$cfg['mode'] ?? '') !== 'ok') {
+if (!is_array(\$cfg)) {
+    \$cfg = ['mode' => 'down'];
+}
+\$delayMs = 0;
+if (\$uri === '/primary' && isset(\$cfg['primary_delay_ms'])) {
+    \$delayMs = max(0, (int)\$cfg['primary_delay_ms']);
+} elseif (\$uri === '/backup' && isset(\$cfg['backup_delay_ms'])) {
+    \$delayMs = max(0, (int)\$cfg['backup_delay_ms']);
+} elseif (isset(\$cfg['delay_ms'])) {
+    \$delayMs = max(0, (int)\$cfg['delay_ms']);
+}
+\$startMs = (int) round(microtime(true) * 1000);
+if (\$delayMs > 0) {
+    usleep(\$delayMs * 1000);
+}
+\$endMs = (int) round(microtime(true) * 1000);
+\$ok = (\$cfg['mode'] ?? '') === 'ok';
+\$status = \$ok ? 200 : 503;
+@file_put_contents(\$logFile, json_encode([
+    'path' => \$uri,
+    'mode' => \$cfg['mode'] ?? 'down',
+    'configured_delay_ms' => \$delayMs,
+    'actual_elapsed_ms' => \$endMs - \$startMs,
+    'status' => \$status,
+    'started_at_ms' => \$startMs,
+    'finished_at_ms' => \$endMs,
+]) . "\n", FILE_APPEND | LOCK_EX);
+if (!\$ok) {
     http_response_code(503);
     header('Content-Type: application/json');
-    echo json_encode(['error' => 'fx_provider_unavailable']);
+    echo json_encode(['error' => 'fx_provider_unavailable', 'path' => \$uri]);
     exit;
 }
 http_response_code(200);
@@ -82,7 +128,7 @@ header('Content-Type: application/json');
 echo json_encode(['result' => 'success', 'base_code' => 'USD', 'rates' => ['MXN' => (float)\$cfg['spot']]]);
 PHP
 
-php -S "127.0.0.1:${FX_PORT}" "$STAGE_DIR/fx-mock-server.php" >"$STAGE_DIR/php-fx.log" 2>&1 &
+PHP_CLI_SERVER_WORKERS=4 php -S "127.0.0.1:${FX_PORT}" "$STAGE_DIR/fx-mock-server.php" >"$STAGE_DIR/php-fx.log" 2>&1 &
 FX_PID=$!
 
 cat > "$WP_ROOT/wp-config.php" <<PHP
@@ -104,6 +150,7 @@ define( 'NONCE_SALT',       'onroute-surf-nonce-salt-1234567890' );
 \$table_prefix = 'wp_';
 define( 'ONROUTE_TR_FX_PRIMARY_URL', 'http://127.0.0.1:${FX_PORT}/primary' );
 define( 'ONROUTE_TR_FX_BACKUP_URL',  'http://127.0.0.1:${FX_PORT}/backup' );
+define( 'ONROUTE_TR_FX_TIMEOUT_SECONDS', 6 );
 define( 'WP_DEBUG', true );
 define( 'WP_DEBUG_LOG', '$STAGE_DIR/wp-debug.log' );
 define( 'WP_DEBUG_DISPLAY', false );
@@ -187,6 +234,7 @@ STAGE_DIR="$STAGE_DIR" \
 REPO_ROOT="$REPO_ROOT" \
 WP_CDP_PORT="${WP_CDP_PORT}" \
 FX_MOCK_STATE="$FX_MOCK_STATE" \
+FX_MOCK_LOG="$FX_MOCK_LOG" \
 FAULT_FLAG="$FAULT_FLAG" \
 EVIDENCE_DIR="$EVIDENCE_DIR" \
 node "$SCRIPT_DIR/run-public-surfaces-e2e.mjs"

@@ -7,13 +7,14 @@ Las tres superficies públicas y el cotizador consumen exactamente:
 2. La **configuración única de rutas y grupos** (`wp-plugins/onroute-transfer-rates/includes/public-routes-config.json`).
 3. La **fuente única de tipo de cambio USD/MXN** (`OnRoute_TR_FX` en WordPress, expuesta en `/wp-json/onroute-rates/v1/public/matrix` bajo `fx` y en `/wp-json/onroute-rates/v1/public/fx`).
 
-### Reglas de tipo de cambio unificado (`OnRoute_TR_FX`)
+### Reglas de tipo de cambio unificado (`OnRoute_TR_FX`, no bloqueante)
+- **Ejecución no bloqueante:** las lecturas públicas (`/wp-json/onroute-rates/v1/public/matrix`, `/wp-json/onroute-rates/v1/public/fx`, `/guia-traslados-riviera-maya.html` y `/llms.txt`) **nunca** hacen peticiones HTTP síncronas a proveedores FX. Responden de inmediato con los precios oficiales en MXN y disparan la actualización del tipo de cambio en segundo plano mediante un worker interno firmado con candado anti-estampida (`/index.php?onroute_tr_bg_fx=1&token=...`, `blocking=false`) y respaldo duradero en WP-Cron (`onroute_tr_fx_refresh_event` + refresco periódico horario `onroute_tr_fx_periodic_refresh`), de modo que proveedores FX lentos o caídos jamás bloquean el cotizador ni provocan «Cotización asistida».
 - **Cálculo:** conserva el margen cambiario de `$1.50 MXN` (`effective_rate = max(10, spot - 1.50)`) y redondeo al dólar superior (`ceil(mxn / effective_rate)`), idéntico en el cotizador (`shared/quoter.v3.jsx`), tarjetas y WhatsApp (`shared/fx.v3.js` + `variations/v3-dense.v3.jsx`), Guía HTML + JSON-LD y `llms.txt`.
 - **Fecha visible:** toda superficie que muestre referencia en USD muestra también la fecha real del tipo de cambio (`fetched_at_iso` / hora Cancún).
-- **Respaldo ante caída de proveedor:**
-  - Si fallan los proveedores (`open.er-api.com` y `frankfurter.dev`) y existe una cotización válida previa en WordPress (`onroute_tr_fx_state`), todas las superficies usan el **último tipo de cambio válido con su fecha original** (`status: "stale_fallback"`).
-  - Si fallan los proveedores y **no existe ninguna cotización válida previa**, todas las superficies muestran **únicamente MXN** (`available: false`), sin inventar ningún tipo de cambio fijo.
-- **Caché y `ETag`:** la huella `fx_fingerprint` forma parte de la validación de caché y del `ETag` de `/wp-json/onroute-rates/v1/public/matrix`, `/guia-traslados-riviera-maya.html` y `/llms.txt`. Si el tipo de cambio cambia aunque la revisión de tarifas en MXN siga siendo la misma, las cachés se regeneran y los `ETag` rotan de inmediato.
+- **Respaldo mientras actualiza o ante caída de proveedor:**
+  - Si existe una cotización válida previa en WordPress (`onroute_tr_fx_state`), todas las superficies usan inmediatamente ese **último tipo de cambio válido con su fecha original** (`status: "stale_fallback"` si venció el TTL o falló el proveedor).
+  - Si **no existe ninguna cotización válida previa**, todas las superficies muestran **únicamente MXN** (`available: false`), sin inventar ningún tipo de cambio fijo.
+- **Caché y `ETag`:** al completarse la actualización en segundo plano con una nueva tasa válida, `OnRoute_TR_Publisher::resync_active_revision_caches()` regenera atómicamente las cachés de matriz, guía y `llms.txt` y rota sus `ETag` (vinculados a `fx_fingerprint`) aunque la revisión de tarifas en MXN siga siendo la misma.
 
 ---
 
@@ -26,18 +27,20 @@ En `.cpanel.yml`, el paso previo a publicar `index.html` ejecuta:
 ```
 
 Secuencia exacta del script:
-1. **Verificación previa por HTTP (antes de tocar archivos en `public_html`):**
+1. **Registro del estado previo de cada intento (`static` vs `dynamic`):**
+   - Justo antes de cada intento, detecta independientemente si `public_html/guia-traslados-riviera-maya.html` y `public_html/llms.txt` existen como archivos estáticos o ya son respuestas dinámicas de WordPress.
+2. **Verificación previa por HTTP (antes de tocar archivos en `public_html`):**
    - Consulta `GET <SITE_URL>/wp-json/onroute-rates/v1/public/matrix` (exige HTTP `200`, `status: "active"`, `route_catalog.homepage_cards` y tarifas efectivas).
    - Consulta `GET <SITE_URL>/index.php?onroute_tr_surface=guide` y `GET <SITE_URL>/index.php?onroute_tr_surface=llms` (exige HTTP `200`, `Content-Type` esperado, `X-OnRoute-Rates-Status: active`, misma revisión e importes vigentes).
    - Si el plugin está inactivo (aunque existan los archivos en disco) o sin revisión activa, **aborta con código != 0 sin modificar nada y detiene `.cpanel.yml` antes de copiar `index.html`**.
-2. **Respaldo recuperable fuera de `public_html`:**
-   - Copia cualquier archivo estático existente de `guia-traslados-riviera-maya.html` y `llms.txt` a `../onroute-backups/public-surfaces/` (junto con copias fechadas), validando que el directorio de respaldo nunca esté dentro de `public_html`.
-3. **Cambio y verificación posterior sobre las URLs reales:**
-   - Retira las copias estáticas de `public_html/`.
+3. **Respaldo propio del intento + respaldos históricos fuera de `public_html`:**
+   - Para cada archivo estático presente antes de este intento, guarda un respaldo fechado propio del intento (`*.<ATTEMPT_ID>.*`) y actualiza el respaldo histórico en `../onroute-backups/public-surfaces/` (siempre fuera de `public_html`). Si las URLs ya eran dinámicas, no crea ni toca archivos estáticos y conserva intactos los respaldos históricos para recuperación manual.
+4. **Cambio y verificación posterior sobre las URLs reales:**
+   - Retira únicamente los archivos estáticos que existían antes de este intento y registra explícitamente cuáles retiró (`REMOVED_GUIDE`, `REMOVED_LLMS`).
    - Verifica por HTTP `GET <SITE_URL>/guia-traslados-riviera-maya.html` (`200`, `text/html`, revisión activa e importes vigentes) y `GET <SITE_URL>/llms.txt` (`200`, `text/plain`, revisión activa e importes vigentes).
-   - **Si falla cualquiera de las dos URLs:** restaura automáticamente **ambas copias** desde `../onroute-backups/public-surfaces/` hacia `public_html/` y aborta con código `!= 0` antes de copiar el nuevo `index.html`.
-4. **Despliegues posteriores:**
-   - Como el repositorio ya no versiona copias estáticas de la guía ni de `llms.txt`, un segundo despliegue exitoso nunca restaura precios estáticos, pero conserva intactos los respaldos en `../onroute-backups/public-surfaces/` y vuelve a validar ambas URLs por HTTP.
+   - **Si falla cualquiera de las dos URLs:** restaura **únicamente los archivos que este intento retiró** usando sus propios respaldos (si ambas URLs ya eran dinámicas antes del intento, **no** reescribe ningún archivo estático en `public_html`) y aborta con código `!= 0` antes de copiar el nuevo `index.html`.
+5. **Despliegues posteriores:**
+   - Como el repositorio ya no versiona copias estáticas de la guía ni de `llms.txt`, un segundo despliegue (exitoso o fallido por un fallo temporal) nunca restaura archivos estáticos antiguos en `public_html`, conserva los respaldos históricos fuera de `public_html` y garantiza que `index.html` solo se publique si ambas URLs fueron verificadas.
 
 ---
 
