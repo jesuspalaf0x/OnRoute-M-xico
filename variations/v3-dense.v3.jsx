@@ -39,7 +39,7 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
   const [fxState, setFxState] = React.useState(() =>
     window.OnRouteFX
       ? window.OnRouteFX.getState()
-      : { rate: window.TIPO_CAMBIO_MXN_USD || 17.5, isLive: false }
+      : { status: 'unavailable', available: false, rate: null, dateHumanEs: '', dateHumanEn: '' }
   );
 
   React.useEffect(() => {
@@ -143,11 +143,9 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
   const formatRouteUSD = (r) => {
     if (r.liveStatus === 'loading') return lang === 'es' ? 'Tarifa vigente' : 'Live fare';
     if (r.liveStatus === 'assisted' || r.minMxn === null) return lang === 'es' ? 'Confirmar por WhatsApp' : 'Confirm on WhatsApp';
+    if (!fxState || !fxState.available) return '';
     if (window.OnRouteFX) return window.OnRouteFX.formatUSD(r.minMxn, r.maxMxn);
-    const rate = fxState.rate || 17.5;
-    const u1 = Math.ceil(r.minMxn / rate);
-    const u2 = r.maxMxn ? Math.ceil(r.maxMxn / rate) : u1;
-    return u2 > u1 ? `~$${u1} – $${u2} USD` : `~$${u1} USD`;
+    return '';
   };
 
   const buildRouteWhatsAppUrl = (r) => {
@@ -155,7 +153,7 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
     let priceLine = hasPrice
       ? (window.OnRouteFX
           ? window.OnRouteFX.formatWhatsAppPrice(r.minMxn, r.maxMxn, lang)
-          : `${formatRouteMXN(r)} (${formatRouteUSD(r)})`)
+          : `${formatRouteMXN(r)} MXN`)
       : (lang === 'es' ? 'Cotización asistida' : 'Assisted quote');
     if (hasPrice && r.isPartial) {
       priceLine += lang === 'es'
@@ -537,9 +535,11 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
                             {formatRouteMXN(r)}
                             {r.minMxn !== null && <>{' '}<span style={{ fontSize: 12, fontWeight: 800, color: accentDark }}>MXN</span></>}
                           </div>
-                          <div data-route-usd="true" style={{ fontSize: 13, fontWeight: 600, color: 'rgba(10,10,10,0.62)', marginTop: 3 }}>
-                            {formatRouteUSD(r)}
-                          </div>
+                          {formatRouteUSD(r) && (
+                            <div data-route-usd="true" style={{ fontSize: 13, fontWeight: 600, color: 'rgba(10,10,10,0.62)', marginTop: 3 }}>
+                              {formatRouteUSD(r)}
+                            </div>
+                          )}
                           {partialLabel && (
                             <div data-route-partial-note="true" style={{ fontSize: 11, fontWeight: 600, color: '#7a5200', marginTop: 4 }}>
                               {partialLabel}
@@ -564,10 +564,18 @@ const V3Dense = ({ lang, setLang, onNavigate }) => {
               })}
             </div>
           </div>
-          <div style={{ marginTop: 10, fontSize: 11, color: 'rgba(10,10,10,0.5)', textAlign: 'right' }}>
-            {lang === 'es'
-              ? `* Referencia en USD actualizada al tipo de cambio del día ($${Number(fxState.rate || 17.5).toFixed(2)} MXN/USD) · Tarifa por vehículo privado solo ida${ratesState.verified && ratesState.version ? ` · Revisión v${ratesState.version}` : ''} · Desliza para explorar más rutas.`
-              : `* USD reference auto-updated to today's rate ($${Number(fxState.rate || 17.5).toFixed(2)} MXN/USD) · One-way private vehicle rate${ratesState.verified && ratesState.version ? ` · Revision v${ratesState.version}` : ''} · Swipe to explore more routes.`}
+          <div data-popular-fx-note="true" data-fx-available={fxState && fxState.available ? 'true' : 'false'} data-fx-date={fxState?.fetchedAtIso || ''} style={{ marginTop: 10, fontSize: 11, color: 'rgba(10,10,10,0.5)', textAlign: 'right' }}>
+            {(() => {
+              const fxNote = window.OnRouteFX && typeof window.OnRouteFX.formatReferenceNote === 'function'
+                ? window.OnRouteFX.formatReferenceNote(lang)
+                : (lang === 'es' ? 'Tarifa oficial en MXN' : 'Official fares in MXN');
+              const revSuffix = ratesState.verified && ratesState.version
+                ? (lang === 'es' ? ` · Revisión v${ratesState.version}` : ` · Revision v${ratesState.version}`)
+                : '';
+              return lang === 'es'
+                ? `* ${fxNote} · Tarifa oficial en MXN por vehículo privado solo ida${revSuffix} · Desliza para explorar más rutas.`
+                : `* ${fxNote} · Official MXN one-way private vehicle rate${revSuffix} · Swipe to explore more routes.`;
+            })()}
           </div>
         </div>
       </section>

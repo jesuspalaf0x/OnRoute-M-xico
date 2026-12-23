@@ -5,7 +5,9 @@ deployment:
     - /bin/cp shared/published-rates.v2.js $DEPLOYPATH/shared/published-rates.v2.js
     - /bin/cp shared/published-rates.v3.js $DEPLOYPATH/shared/published-rates.v3.js
     - /bin/cp shared/fx.v2.js $DEPLOYPATH/shared/fx.v2.js
+    - /bin/cp shared/fx.v3.js $DEPLOYPATH/shared/fx.v3.js
     - /bin/cp shared/quoter.v2.jsx $DEPLOYPATH/shared/quoter.v2.jsx
+    - /bin/cp shared/quoter.v3.jsx $DEPLOYPATH/shared/quoter.v3.jsx
     - /bin/cp variations/v3-dense.v2.jsx $DEPLOYPATH/variations/v3-dense.v2.jsx
     - /bin/cp variations/v3-dense.v3.jsx $DEPLOYPATH/variations/v3-dense.v3.jsx
     - /bin/cp -R assets $DEPLOYPATH
@@ -15,5 +17,5 @@ deployment:
     - /bin/cp favicon.ico $DEPLOYPATH
     - /bin/cp holybakery_api_confirm.php $DEPLOYPATH/wp-content/plugins/holybakery_api_confirm.php
     - /bin/cp onroute-tours-cpt.php $DEPLOYPATH/wp-content/plugins/onroute-tours-cpt.php
-    - test -f $DEPLOYPATH/wp-content/plugins/onroute-transfer-rates/includes/class-public-surfaces.php && /bin/rm -f $DEPLOYPATH/guia-traslados-riviera-maya.html $DEPLOYPATH/llms.txt || true
+    - /bin/bash scripts/deploy-switch-public-surfaces.sh "$DEPLOYPATH"
     - /bin/cp index.html $DEPLOYPATH

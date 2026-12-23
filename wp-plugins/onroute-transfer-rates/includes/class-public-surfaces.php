@@ -6,11 +6,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Fuente única de configuración y renderizado dinámico de las superficies públicas
  * (catálogo para portada, Guía HTML en /guia-traslados-riviera-maya.html y GEO /llms.txt)
- * a partir de la revisión publicada verificada en WordPress.
+ * a partir de la revisión publicada verificada en WordPress y el tipo de cambio único (OnRoute_TR_FX).
  */
 class OnRoute_TR_Public_Surfaces {
-	const TEMPLATE_VERSION = '2026.12.22.1';
-	const REWRITE_VERSION  = '1.2.0';
+	const TEMPLATE_VERSION = '2026.12.22.2';
+	const REWRITE_VERSION  = '1.2.1';
 	const QUERY_VAR        = 'onroute_tr_surface';
 
 	private static ?array $config_cache = null;
@@ -20,9 +20,6 @@ class OnRoute_TR_Public_Surfaces {
 		return ONROUTE_TR_PLUGIN_DIR . 'includes/public-routes-config.json';
 	}
 
-	/**
-	 * Lee la configuración única de rutas y grupos de destinos.
-	 */
 	public static function get_config(): array {
 		if ( self::$config_cache !== null ) {
 			return self::$config_cache;
@@ -31,10 +28,9 @@ class OnRoute_TR_Public_Surfaces {
 		$cfg = is_string( $raw ) ? json_decode( $raw, true ) : null;
 		if ( ! is_array( $cfg ) || ! isset( $cfg['routes'], $cfg['surfaces'] ) ) {
 			self::$config_cache = [
-				'schema_version'  => 1,
-				'default_fx_rate' => 17.5,
-				'routes'          => [],
-				'surfaces'        => [],
+				'schema_version' => 1,
+				'routes'         => [],
+				'surfaces'       => [],
 			];
 			return self::$config_cache;
 		}
@@ -42,9 +38,6 @@ class OnRoute_TR_Public_Surfaces {
 		return self::$config_cache;
 	}
 
-	/**
-	 * Huella determinista de la configuración única y versión de plantilla para invalidar caché al actualizar el plugin.
-	 */
 	public static function get_catalog_hash(): string {
 		if ( self::$hash_cache !== null ) {
 			return self::$hash_cache;
@@ -54,10 +47,6 @@ class OnRoute_TR_Public_Surfaces {
 		return self::$hash_cache;
 	}
 
-	/**
-	 * Catálogo público para el endpoint /wp-json/onroute-rates/v1/public/matrix,
-	 * de modo que portada, guía y llms.txt compartan exactamente las mismas definiciones de grupos.
-	 */
 	public static function get_public_catalog(): array {
 		$cfg            = self::get_config();
 		$routes         = $cfg['routes'] ?? [];
@@ -81,17 +70,12 @@ class OnRoute_TR_Public_Surfaces {
 		}
 
 		return [
-			'schema_version'  => (int) ( $cfg['schema_version'] ?? 1 ),
-			'catalog_hash'    => self::get_catalog_hash(),
-			'default_fx_rate' => (float) ( $cfg['default_fx_rate'] ?? 17.5 ),
-			'homepage_cards'  => $homepage_cards,
+			'schema_version' => (int) ( $cfg['schema_version'] ?? 1 ),
+			'catalog_hash'   => self::get_catalog_hash(),
+			'homepage_cards' => $homepage_cards,
 		];
 	}
 
-	/**
-	 * Evalúa una ruta individual o grupo de zonas contra la matriz publicada verificada.
-	 * Aplica exactamente la misma regla del mínimo fuera de Tulum que el cotizador.
-	 */
 	public static function resolve_route_by_id( string $route_id, ?array $payload ): array {
 		$cfg = self::get_config();
 		$def = $cfg['routes'][ $route_id ] ?? null;
@@ -136,14 +120,14 @@ class OnRoute_TR_Public_Surfaces {
 			];
 		}
 
-		$matrix        = $payload['matrix'];
-		$tulum_base    = array_flip( array_map( 'strval', $payload['tulum_base_zones'] ?? [] ) );
-		$min_outside   = (float) ( $payload['minimum_outside_tulum_mxn'] ?? 1400 );
-		$origin_out    = ! isset( $tulum_base[ $origin ] );
-		$origin_row    = is_array( $matrix[ $origin ] ?? null ) ? $matrix[ $origin ] : [];
-		$prices        = [];
-		$quotable      = [];
-		$blocked       = [];
+		$matrix      = $payload['matrix'];
+		$tulum_base  = array_flip( array_map( 'strval', $payload['tulum_base_zones'] ?? [] ) );
+		$min_outside = (float) ( $payload['minimum_outside_tulum_mxn'] ?? 1400 );
+		$origin_out  = ! isset( $tulum_base[ $origin ] );
+		$origin_row  = is_array( $matrix[ $origin ] ?? null ) ? $matrix[ $origin ] : [];
+		$prices      = [];
+		$quotable    = [];
+		$blocked     = [];
 
 		foreach ( $dests as $dest ) {
 			$has_val = array_key_exists( $dest, $origin_row ) && is_numeric( $origin_row[ $dest ] );
@@ -222,58 +206,66 @@ class OnRoute_TR_Public_Surfaces {
 		return '$' . self::format_mxn_num( $resolved['min_mxn'] ) . ' MXN';
 	}
 
-	public static function to_usd( $mxn, float $rate = 17.5 ): int {
+	public static function extract_fx( ?array $payload ): array {
+		if ( is_array( $payload ) && is_array( $payload['fx'] ?? null ) ) {
+			return $payload['fx'];
+		}
+		if ( class_exists( 'OnRoute_TR_FX' ) ) {
+			return OnRoute_TR_FX::to_public_array( OnRoute_TR_FX::get_state() );
+		}
+		return [
+			'status'         => 'unavailable',
+			'available'      => false,
+			'effective_rate' => null,
+			'margin_mxn'     => 1.5,
+			'fetched_at_iso' => null,
+			'date_ymd'       => null,
+			'date_human_es'  => '',
+			'date_human_en'  => '',
+			'fingerprint'    => 'unavailable',
+		];
+	}
+
+	public static function to_usd( $mxn, ?float $rate ): ?int {
+		if ( class_exists( 'OnRoute_TR_FX' ) ) {
+			return OnRoute_TR_FX::to_usd( $mxn, $rate );
+		}
+		if ( $rate === null || ! is_finite( $rate ) || $rate <= 0 ) {
+			return null;
+		}
 		$val = (float) $mxn;
-		if ( ! is_finite( $val ) || $val <= 0 || $rate <= 0 ) {
-			return 0;
+		if ( ! is_finite( $val ) || $val <= 0 ) {
+			return null;
 		}
 		return (int) ceil( $val / $rate );
 	}
 
-	public static function format_usd_display( array $resolved, float $rate = 17.5, string $prefix = '', string $sep = ' – ' ): string {
-		if ( $resolved['min_mxn'] === null ) {
+	public static function format_usd_display( array $resolved, ?float $rate, string $prefix = '', string $sep = ' – ' ): string {
+		if ( $resolved['min_mxn'] === null || $rate === null ) {
 			return '';
 		}
 		$u1 = self::to_usd( $resolved['min_mxn'], $rate );
+		if ( $u1 === null ) {
+			return '';
+		}
 		if ( $resolved['is_range'] ) {
 			$u2 = self::to_usd( $resolved['max_mxn'], $rate );
-			if ( $u2 > $u1 ) {
+			if ( $u2 !== null && $u2 > $u1 ) {
 				return $prefix . '$' . number_format( $u1, 0, '.', ',' ) . $sep . '$' . number_format( $u2, 0, '.', ',' ) . ' USD';
 			}
 		}
 		return $prefix . '$' . number_format( $u1, 0, '.', ',' ) . ' USD';
 	}
 
-	public static function format_fx_attr( array $resolved ): string {
-		if ( $resolved['min_mxn'] === null ) {
-			return '';
-		}
-		if ( $resolved['is_range'] ) {
-			return self::raw_num_attr( $resolved['min_mxn'] ) . '-' . self::raw_num_attr( $resolved['max_mxn'] );
-		}
-		return self::raw_num_attr( $resolved['min_mxn'] );
-	}
-
-	private static function raw_num_attr( $num ): string {
-		$rounded = round( (float) $num, 2 );
-		if ( abs( $rounded - round( $rounded ) ) < 1e-9 ) {
-			return (string) (int) round( $rounded );
-		}
-		return number_format( $rounded, 2, '.', '' );
-	}
-
-	/**
-	 * Devuelve fechas formateadas (ISO UTC + Cancún local) a partir de published_at (UTC).
-	 */
 	public static function format_published_dates( ?string $published_at ): array {
 		if ( ! is_string( $published_at ) || trim( $published_at ) === '' ) {
 			return [
-				'iso'         => '',
-				'date_ymd'    => '',
-				'human_es'    => 'Sin revisión verificada',
-				'human_en'    => 'No verified revision',
-				'http_date'   => '',
-				'year'        => gmdate( 'Y' ),
+				'iso'       => '',
+				'date_ymd'  => '',
+				'human_es'  => 'Sin revisión verificada',
+				'human_en'  => 'No verified revision',
+				'http_date' => '',
+				'year'      => gmdate( 'Y' ),
 			];
 		}
 
@@ -346,11 +338,20 @@ class OnRoute_TR_Public_Surfaces {
 
 	/**
 	 * Renderiza el HTML inicial completo de /guia-traslados-riviera-maya.html
-	 * incluyendo tablas, textos ES/EN y datos estructurados JSON-LD sincronizados con la revisión activa.
+	 * con la misma revisión en MXN y la misma referencia en USD (con fecha) que el cotizador y llms.txt.
+	 * Si no existe un tipo de cambio válido, muestra únicamente MXN en tablas, textos y datos estructurados.
 	 */
 	public static function render_guide_html( ?array $payload, ?string $base_url = null ): string {
-		$cfg      = self::get_config();
-		$fx_rate  = (float) ( $cfg['default_fx_rate'] ?? 17.5 );
+		$cfg          = self::get_config();
+		$fx           = self::extract_fx( $payload );
+		$fx_available = ! empty( $fx['available'] ) && isset( $fx['effective_rate'] ) && is_numeric( $fx['effective_rate'] ) && (float) $fx['effective_rate'] >= 10.0;
+		$fx_rate      = $fx_available ? (float) $fx['effective_rate'] : null;
+		$fx_status    = (string) ( $fx['status'] ?? ( $fx_available ? 'live' : 'unavailable' ) );
+		$fx_iso       = $fx_available ? (string) ( $fx['fetched_at_iso'] ?? '' ) : '';
+		$fx_es        = $fx_available ? (string) ( $fx['date_human_es'] ?? '' ) : '';
+		$fx_en        = $fx_available ? (string) ( $fx['date_human_en'] ?? '' ) : '';
+		$fx_rate_str  = $fx_available ? number_format( $fx_rate, 2, '.', '' ) : '';
+
 		$base     = rtrim( $base_url ?: self::get_base_url(), '/' );
 		$verified = is_array( $payload ) && ( $payload['status'] ?? '' ) === 'active';
 		$version  = $verified ? (int) ( $payload['version'] ?? 0 ) : 0;
@@ -375,7 +376,6 @@ class OnRoute_TR_Public_Surfaces {
 			$en_highlights[] = self::resolve_route_by_id( $rid, $payload );
 		}
 
-		// Rutas referenciadas en JSON-LD FAQPage
 		$r_tqo_centro = self::resolve_route_by_id( 'tqo-tulum-centro', $payload );
 		$r_tqo_zh     = self::resolve_route_by_id( 'tqo-zona-hotelera', $payload );
 		$r_cun_centro = self::resolve_route_by_id( 'cun-tulum-centro', $payload );
@@ -383,16 +383,20 @@ class OnRoute_TR_Public_Surfaces {
 		$faq_tqo_centro_es = self::build_faq_single_es(
 			$r_tqo_centro,
 			$fx_rate,
+			$fx_rate_str,
+			$fx_es,
 			'Con OnRoute México, un traslado privado solo ida para 1 a 4 pasajeros desde el Aeropuerto Internacional de Tulum (TQO) a Tulum Centro',
 			'con duración estimada de 50 a 55 minutos.'
 		);
 		$faq_cun_centro_es = self::build_faq_single_es(
 			$r_cun_centro,
 			$fx_rate,
+			$fx_rate_str,
+			$fx_es,
 			'Un traslado privado solo ida para 1 a 4 pasajeros desde el Aeropuerto Internacional de Cancún (CUN) hasta Tulum Centro',
 			'con un tiempo estimado de 1 hora y 45 minutos.'
 		);
-		$faq_en_answer     = self::build_faq_summary_en( $r_tqo_centro, $r_tqo_zh, $r_cun_centro, $fx_rate );
+		$faq_en_answer     = self::build_faq_summary_en( $r_tqo_centro, $r_tqo_zh, $r_cun_centro, $fx_rate, $fx_rate_str, $fx_en );
 
 		$webpage_node = [
 			'@type'       => 'WebPage',
@@ -491,6 +495,7 @@ class OnRoute_TR_Public_Surfaces {
 		$tqo_tbody = self::render_guide_table_rows( $tqo_rows, $fx_rate );
 		$cun_tbody = self::render_guide_table_rows( $cun_rows, $fx_rate );
 		$en_list   = self::render_guide_en_items( $en_highlights, $fx_rate );
+		$usd_th    = $fx_available ? "\n              <th>Aprox. USD*</th>" : '';
 
 		$revision_badge_es = $verified
 			? sprintf( 'Revisión publicada: v%d · Publicado el %s', $version, $dates['human_es'] )
@@ -500,17 +505,48 @@ class OnRoute_TR_Public_Surfaces {
 			? sprintf( 'Published rates revision v%d · Updated %s', $version, $dates['human_en'] )
 			: 'Live rates unavailable right now · Assisted quote via WhatsApp';
 
+		if ( $fx_available ) {
+			$stale_es = ( $fx_status === 'stale_fallback' ) ? ' (último tipo de cambio válido disponible)' : '';
+			$stale_en = ( $fx_status === 'stale_fallback' ) ? ' (last valid rate on record)' : '';
+			$fx_note_es = sprintf(
+				'*Referencia en USD calculada con tipo de cambio unificado: <strong>$%s MXN/USD</strong> · Fecha del tipo de cambio: <strong>%s</strong>%s (redondeo al dólar superior, igual que el cotizador). La tarifa oficial es en MXN. Para 5 a 16 pasajeros (Van o Sprinter) o rutas con <strong>Cotización asistida</strong>, solicita tu cotización directa por WhatsApp.',
+				self::esc_html( $fx_rate_str ),
+				self::esc_html( $fx_es ),
+				self::esc_html( $stale_es )
+			);
+			$fx_note_en = sprintf(
+				'USD reference calculated at <strong>$%s MXN/USD</strong> as of <strong>%s</strong>%s (rounded up to the next dollar, same as the live quoter). Official rates are in MXN.',
+				self::esc_html( $fx_rate_str ),
+				self::esc_html( $fx_en ),
+				self::esc_html( $stale_en )
+			);
+			$fx_meta_es = sprintf(
+				'Tipo de cambio referencial: $%s MXN/USD · Fecha TC: %s%s',
+				$fx_rate_str,
+				$fx_es,
+				$stale_es
+			);
+		} else {
+			$fx_note_es = 'Tarifa oficial en <strong>MXN</strong>. La referencia en USD no está disponible temporalmente, por lo que se muestran únicamente los importes oficiales en MXN. Para 5 a 16 pasajeros (Van o Sprinter) o rutas con <strong>Cotización asistida</strong>, solicita tu cotización directa por WhatsApp.';
+			$fx_note_en = 'Official rates are in <strong>MXN</strong> (USD reference is temporarily unavailable; MXN-only fares are shown).';
+			$fx_meta_es = 'Referencia en USD no disponible temporalmente · Tarifa oficial en MXN';
+		}
+
 		$status_banner = '';
 		if ( ! $verified ) {
 			$status_banner = '<div class="alert-assisted" role="status"><strong>Verificación temporalmente no disponible:</strong> No pudimos verificar la revisión publicada vigente en este momento. Todas las rutas se muestran como <strong>Cotización asistida</strong> por WhatsApp para garantizar precios actualizados.</div>';
 		}
 
 		$html_attrs = sprintf(
-			'data-rates-status="%s" data-rates-version="%s" data-rates-revision-id="%s" data-rates-published-at="%s"',
+			'data-rates-status="%s" data-rates-version="%s" data-rates-revision-id="%s" data-rates-published-at="%s" data-fx-available="%s" data-fx-status="%s" data-fx-rate="%s" data-fx-date="%s"',
 			$verified ? 'active' : 'unverified',
 			$verified ? (string) $version : '',
 			$verified ? (string) $rev_id : '',
-			self::esc_attr( $dates['iso'] )
+			self::esc_attr( $dates['iso'] ),
+			$fx_available ? 'true' : 'false',
+			self::esc_attr( $fx_status ),
+			self::esc_attr( $fx_rate_str ),
+			self::esc_attr( $fx_iso )
 		);
 
 		$e_base       = self::esc_attr( $base );
@@ -519,8 +555,8 @@ class OnRoute_TR_Public_Surfaces {
 		$e_llms_url   = self::esc_attr( $llms_url );
 		$e_rev_es     = self::esc_html( $revision_badge_es );
 		$e_rev_en     = self::esc_html( $revision_badge_en );
+		$e_fx_meta_es = self::esc_html( $fx_meta_es );
 		$e_year       = self::esc_html( $dates['year'] );
-		$e_fx_rate    = self::esc_html( number_format( $fx_rate, 2, '.', '' ) );
 		$e_ver_short  = $verified ? 'v' . $version : 'sin verificar';
 
 		return <<<HTML
@@ -543,7 +579,7 @@ class OnRoute_TR_Public_Surfaces {
   <meta property="og:locale:alternate" content="en_US">
   <meta property="og:site_name" content="OnRoute México">
   <meta property="og:title" content="Guía de Tarifas y Traslados Privados en Tulum y la Riviera Maya (TQO y CUN)">
-  <meta property="og:description" content="Consulta precios reales por zona en MXN y USD, tiempos de trayecto, políticas de vuelo monitoreado y tours privados con OnRoute México.">
+  <meta property="og:description" content="Consulta precios oficiales por zona en MXN, tiempos de trayecto, políticas de vuelo monitoreado y tours privados con OnRoute México.">
   <meta property="og:url" content="{$e_guide_url}">
   <meta property="og:image" content="{$e_base}/uploads/Imagenes%20para%20sitio/tour-bicicleta-tulum-riviera-maya-zona-hotelera.jpg">
   <meta name="twitter:card" content="summary_large_image">
@@ -650,9 +686,8 @@ class OnRoute_TR_Public_Surfaces {
       font-size: 12.5px;
       color: rgba(255, 255, 255, 0.82);
       display: flex;
-      flex-wrap: wrap;
-      gap: 10px 18px;
-      align-items: center;
+      flex-direction: column;
+      gap: 6px;
     }
     .revision-meta a { color: #7dd87e; font-weight: 600; }
     .alert-assisted {
@@ -805,8 +840,9 @@ class OnRoute_TR_Public_Surfaces {
         <a href="https://wa.me/529841068542?text=Hola%20OnRoute%2C%20quisiera%20cotizar%20un%20traslado%20privado." target="_blank" rel="noopener noreferrer" class="btn btn-wa">Cotizar directo por WhatsApp</a>
       </div>
       <div class="revision-meta" data-guide-revision-meta="true">
-        <span>{$e_rev_es}</span>
-        <span>Fuente oficial: <a href="{$e_matrix_url}">Matriz pública verificada (JSON)</a> · <a href="{$e_llms_url}">Resumen GEO (llms.txt)</a></span>
+        <div>{$e_rev_es}</div>
+        <div data-guide-fx-meta="true">{$e_fx_meta_es}</div>
+        <div>Fuente oficial: <a href="{$e_matrix_url}">Matriz pública verificada (JSON)</a> · <a href="{$e_llms_url}">Resumen GEO (llms.txt)</a></div>
       </div>
     </section>
 
@@ -844,8 +880,7 @@ class OnRoute_TR_Public_Surfaces {
             <tr>
               <th>Ruta desde Aeropuerto de Tulum (TQO)</th>
               <th>Tiempo aprox.</th>
-              <th>Tarifa MXN (1–4 pax)</th>
-              <th>Aprox. USD*</th>
+              <th>Tarifa MXN (1–4 pax)</th>{$usd_th}
             </tr>
           </thead>
           <tbody>
@@ -853,7 +888,7 @@ class OnRoute_TR_Public_Surfaces {
           </tbody>
         </table>
       </div>
-      <p class="note">*Referencia en USD actualizada automáticamente al tipo de cambio del día (<span data-fx-rate>\${$e_fx_rate}</span> MXN/USD, redondeo al dólar superior, igual que el cotizador en vivo). Para 5 a 16 pasajeros (Van o Sprinter) o rutas con <strong>Cotización asistida</strong>, solicita tu cotización directa por WhatsApp.</p>
+      <p class="note" data-guide-fx-note="true">{$fx_note_es}</p>
     </section>
 
     <section class="card" aria-labelledby="tarifas-cun">
@@ -865,8 +900,7 @@ class OnRoute_TR_Public_Surfaces {
             <tr>
               <th>Ruta desde Aeropuerto de Cancún (CUN)</th>
               <th>Tiempo aprox.</th>
-              <th>Tarifa MXN (1–4 pax)</th>
-              <th>Aprox. USD*</th>
+              <th>Tarifa MXN (1–4 pax)</th>{$usd_th}
             </tr>
           </thead>
           <tbody>
@@ -918,7 +952,7 @@ class OnRoute_TR_Public_Surfaces {
     <section class="card en-box" lang="en" aria-labelledby="english-summary">
       <h2 id="english-summary">English Summary · OnRoute México Private Transfers &amp; Tours</h2>
       <p><strong>OnRoute México</strong> is a local family-owned transportation and tour company <strong>based in Tulum, Quintana Roo</strong> (operating since 2018). From our Tulum base, we provide door-to-door private transfers from <strong>Tulum International Airport (TQO)</strong> across the entire Riviera Maya &amp; Yucatán, as well as private transfers from <strong>Cancun International Airport (CUN)</strong> to Tulum Downtown, Aldea Zama, La Veleta, Tulum Hotel Zone, TQO, Bacalar, Valladolid, and Mérida.</p>
-      <p class="note" style="margin-top:0;margin-bottom:12px;">{$e_rev_en}.</p>
+      <p class="note" style="margin-top:0;margin-bottom:12px;">{$e_rev_en}. {$fx_note_en}</p>
       <ul data-guide-en-rates="true">
 {$en_list}
         <li><strong>Groups (5–16 passengers):</strong> Private Vans &amp; Sprinters available via WhatsApp.</li>
@@ -953,21 +987,15 @@ class OnRoute_TR_Public_Surfaces {
       </div>
     </div>
   </footer>
-  <script src="/config.js"></script>
-  <script src="/shared/fx.v2.js"></script>
-  <script>
-    if (window.OnRouteFX) {
-      window.OnRouteFX.applyToDOM();
-      window.OnRouteFX.subscribe(function () { window.OnRouteFX.applyToDOM(); });
-    }
-  </script>
 </body>
 </html>
 HTML;
 	}
 
-	private static function render_guide_table_rows( array $rows, float $fx_rate ): string {
-		$out = [];
+	private static function render_guide_table_rows( array $rows, ?float $fx_rate ): string {
+		$out     = [];
+		$has_usd = ( $fx_rate !== null );
+
 		foreach ( $rows as $r ) {
 			$def   = $r['def'];
 			$label = self::esc_html( (string) ( $def['guide_label'] ?? $r['id'] ) );
@@ -977,11 +1005,10 @@ HTML;
 
 			if ( $r['min_mxn'] === null ) {
 				$mxn_cell = '<td class="price price-assisted">Cotización asistida</td>';
-				$usd_cell = '<td>Consultar por WhatsApp</td>';
+				$usd_cell = $has_usd ? '<td>Consultar por WhatsApp</td>' : '';
 			} else {
 				$mxn_text = self::esc_html( self::format_mxn_display( $r ) );
-				$usd_text = self::esc_html( self::format_usd_display( $r, $fx_rate, '', ' – ' ) );
-				$fx_attr  = self::esc_attr( self::format_fx_attr( $r ) );
+				$usd_text = $has_usd ? self::esc_html( self::format_usd_display( $r, $fx_rate, '', ' – ' ) ) : '';
 
 				if ( $r['is_partial'] ) {
 					$avail_list   = self::esc_html( implode( ', ', $r['quotable_zones'] ) );
@@ -992,10 +1019,10 @@ HTML;
 						$avail_list
 					);
 					$mxn_cell = '<td class="price">' . $mxn_text . $partial_note . '</td>';
-					$usd_cell = '<td><span data-fx-mxn="' . $fx_attr . '">' . $usd_text . '</span><small class="partial-note">Solo zonas disponibles</small></td>';
+					$usd_cell = $has_usd ? '<td><span>' . $usd_text . '</span><small class="partial-note">Solo zonas disponibles</small></td>' : '';
 				} else {
 					$mxn_cell = '<td class="price">' . $mxn_text . '</td>';
-					$usd_cell = '<td><span data-fx-mxn="' . $fx_attr . '">' . $usd_text . '</span></td>';
+					$usd_cell = $has_usd ? '<td><span>' . $usd_text . '</span></td>' : '';
 				}
 			}
 
@@ -1012,8 +1039,10 @@ HTML;
 		return implode( "\n", $out );
 	}
 
-	private static function render_guide_en_items( array $rows, float $fx_rate ): string {
-		$out = [];
+	private static function render_guide_en_items( array $rows, ?float $fx_rate ): string {
+		$out     = [];
+		$has_usd = ( $fx_rate !== null );
+
 		foreach ( $rows as $r ) {
 			$def   = $r['def'];
 			$label = self::esc_html( (string) ( $def['en_label'] ?? $def['guide_label'] ?? $r['id'] ) );
@@ -1031,21 +1060,21 @@ HTML;
 				);
 			} else {
 				$mxn_text = self::esc_html( self::format_mxn_display( $r, '–' ) );
-				$usd_text = self::esc_html( self::format_usd_display( $r, $fx_rate, '~', '–' ) );
-				$fx_attr  = self::esc_attr( self::format_fx_attr( $r ) );
-				$sep_attr = $r['is_range'] ? ' data-fx-sep="–"' : '';
-				$partial  = $r['is_partial']
+				$usd_part = '';
+				if ( $has_usd ) {
+					$usd_text = self::esc_html( self::format_usd_display( $r, $fx_rate, '~', '–' ) );
+					$usd_part = ' (' . $usd_text . ')';
+				}
+				$partial = $r['is_partial']
 					? sprintf( ' — applies to available zones (%d of %d; other zones via assisted quote)', (int) $r['quotable_count'], (int) $r['total_zones'] )
 					: '';
 				$out[] = sprintf(
-					'        <li data-route-id="%s" data-route-status="%s"><strong>%s:</strong> %s (<span data-fx-mxn="%s" data-fx-prefix="~"%s>%s</span>)%s%s</li>',
+					'        <li data-route-id="%s" data-route-status="%s"><strong>%s:</strong> %s%s%s%s</li>',
 					$rid,
 					$st,
 					$label,
 					$mxn_text,
-					$fx_attr,
-					$sep_attr,
-					$usd_text,
+					$usd_part,
 					self::esc_html( $partial ),
 					$dur !== '' ? ' · ' . $dur : ''
 				);
@@ -1054,7 +1083,7 @@ HTML;
 		return implode( "\n", $out );
 	}
 
-	private static function build_faq_single_es( array $resolved, float $fx_rate, string $prefix, string $suffix ): string {
+	private static function build_faq_single_es( array $resolved, ?float $fx_rate, string $fx_rate_str, string $fx_date_es, string $prefix, string $suffix ): string {
 		if ( $resolved['min_mxn'] === null ) {
 			return sprintf(
 				'%s requiere cotización asistida directa por WhatsApp al +52 984 106 8542, %s',
@@ -1063,45 +1092,63 @@ HTML;
 			);
 		}
 		$mxn = self::format_mxn_display( $resolved );
-		$usd = self::format_usd_display( $resolved, $fx_rate, '', ' – ' );
+		if ( $fx_rate !== null ) {
+			$usd = self::format_usd_display( $resolved, $fx_rate, '', ' – ' );
+			return sprintf(
+				'%s cuesta %s (aproximadamente %s al tipo de cambio $%s MXN/USD del %s), %s',
+				$prefix,
+				$mxn,
+				$usd,
+				$fx_rate_str,
+				$fx_date_es,
+				$suffix
+			);
+		}
 		return sprintf(
-			'%s cuesta %s (aproximadamente %s), %s',
+			'%s cuesta %s (tarifa oficial en MXN), %s',
 			$prefix,
 			$mxn,
-			$usd,
 			$suffix
 		);
 	}
 
-	private static function build_faq_summary_en( array $tqo_centro, array $tqo_zh, array $cun_centro, float $fx_rate ): string {
-		$parts = [];
-
+	private static function build_faq_summary_en( array $tqo_centro, array $tqo_zh, array $cun_centro, ?float $fx_rate, string $fx_rate_str, string $fx_date_en ): string {
 		$fmt = function ( array $r, string $desc ) use ( $fx_rate ): string {
 			if ( $r['min_mxn'] === null ) {
 				return 'assisted quote via WhatsApp ' . $desc;
 			}
-			$mxn = self::format_mxn_display( $r, '–' );
-			$usd = self::format_usd_display( $r, $fx_rate, '~', '–' );
+			$mxn   = self::format_mxn_display( $r, '–' );
+			$usd   = ( $fx_rate !== null ) ? ' (' . self::format_usd_display( $r, $fx_rate, '~', '–' ) . ')' : '';
 			$extra = $r['is_partial']
 				? sprintf( ' (available zones: %d of %d)', (int) $r['quotable_count'], (int) $r['total_zones'] )
 				: '';
-			return sprintf( '%s (%s)%s %s', $mxn, $usd, $extra, $desc );
+			return sprintf( '%s%s%s %s', $mxn, $usd, $extra, $desc );
 		};
 
-		$parts[] = $fmt( $tqo_centro, 'from Tulum Airport (TQO) to Downtown Tulum' );
-		$parts[] = $fmt( $tqo_zh, 'from TQO to Tulum Hotel Zone' );
-		$parts[] = $fmt( $cun_centro, 'from Cancun Airport (CUN) to Downtown Tulum' );
+		$base = 'With OnRoute México, published one-way private transfer rates for 1 to 4 passengers are: '
+			. $fmt( $tqo_centro, 'from Tulum Airport (TQO) to Downtown Tulum' ) . '; '
+			. $fmt( $tqo_zh, 'from TQO to Tulum Hotel Zone' ) . '; and '
+			. $fmt( $cun_centro, 'from Cancun Airport (CUN) to Downtown Tulum' ) . '.';
 
-		return 'With OnRoute México, published one-way private transfer rates for 1 to 4 passengers are: '
-			. $parts[0] . '; ' . $parts[1] . '; and ' . $parts[2] . '.';
+		if ( $fx_rate !== null ) {
+			return $base . sprintf( ' USD reference uses $%s MXN/USD as of %s (official fares are in MXN).', $fx_rate_str, $fx_date_en );
+		}
+		return $base . ' Official fares are in MXN.';
 	}
 
 	/**
-	 * Renderiza el archivo Markdown /llms.txt sincronizado con la revisión publicada activa.
+	 * Renderiza el archivo Markdown /llms.txt sincronizado con la revisión publicada activa
+	 * y el tipo de cambio único (o solo MXN si no existe cotización válida).
 	 */
 	public static function render_llms_txt( ?array $payload, ?string $base_url = null ): string {
-		$cfg      = self::get_config();
-		$fx_rate  = (float) ( $cfg['default_fx_rate'] ?? 17.5 );
+		$cfg          = self::get_config();
+		$fx           = self::extract_fx( $payload );
+		$fx_available = ! empty( $fx['available'] ) && isset( $fx['effective_rate'] ) && is_numeric( $fx['effective_rate'] ) && (float) $fx['effective_rate'] >= 10.0;
+		$fx_rate      = $fx_available ? (float) $fx['effective_rate'] : null;
+		$fx_status    = (string) ( $fx['status'] ?? ( $fx_available ? 'live' : 'unavailable' ) );
+		$fx_rate_str  = $fx_available ? number_format( $fx_rate, 2, '.', '' ) : '';
+		$fx_es        = $fx_available ? (string) ( $fx['date_human_es'] ?? '' ) : '';
+
 		$base     = rtrim( $base_url ?: self::get_base_url(), '/' );
 		$verified = is_array( $payload ) && ( $payload['status'] ?? '' ) === 'active';
 		$version  = $verified ? (int) ( $payload['version'] ?? 0 ) : 0;
@@ -1123,7 +1170,15 @@ HTML;
 
 		$rev_line  = $verified ? 'v' . $version : 'Sin revisión verificada (cotización asistida)';
 		$date_line = $verified ? $dates['human_es'] : 'No disponible en este momento';
-		$fx_label  = rtrim( rtrim( number_format( $fx_rate, 2, '.', '' ), '0' ), '.' );
+
+		if ( $fx_available ) {
+			$stale_suffix = ( $fx_status === 'stale_fallback' ) ? ' (último tipo de cambio válido disponible)' : '';
+			$fx_meta_line = '- **Tipo de cambio referencial (USD/MXN):** $' . $fx_rate_str . ' MXN/USD · Fecha del tipo de cambio: ' . $fx_es . $stale_suffix;
+			$fx_note_line = '*Tarifa oficial en MXN. Referencia en USD calculada con tipo de cambio unificado ($' . $fx_rate_str . ' MXN/USD, fecha ' . $fx_es . ', redondeo al dólar superior). Viaje redondo = tarifa × 2. Para grupos de 5 a 16 personas (Van o Sprinter) o rutas con Cotización asistida, se cotiza directo por WhatsApp.*';
+		} else {
+			$fx_meta_line = '- **Tipo de cambio referencial (USD/MXN):** No disponible temporalmente (se muestran únicamente tarifas oficiales en MXN)';
+			$fx_note_line = '*Tarifa oficial en MXN (referencia en USD temporalmente no disponible). Viaje redondo = tarifa × 2. Para grupos de 5 a 16 personas (Van o Sprinter) o rutas con Cotización asistida, se cotiza directo por WhatsApp.*';
+		}
 
 		$lines = [
 			'# OnRoute México',
@@ -1142,7 +1197,7 @@ HTML;
 			'- **Políticas destacadas:** Tarifa fija sin cargos ocultos, monitoreo de vuelo en tiempo real sin costo por retrasos, cancelación gratuita hasta 24 horas antes, sillas para bebé bajo solicitud, parada rápida en OXXO/supermercado y pagos con tarjeta (Visa, Mastercard, Amex vía Clip) y PayPal.',
 			'',
 			'## Páginas principales',
-			'- [Inicio y Cotizador Inteligente](' . $base . '/): Cotizador en vivo por zona geográfica con Google Maps y tarifas fijas en MXN y USD.',
+			'- [Inicio y Cotizador Inteligente](' . $base . '/): Cotizador en vivo por zona geográfica con Google Maps y tarifas fijas en MXN.',
 			'- [Guía de Tarifas y Traslados Privados (TQO y CUN)](' . $guide_url . '): Tabla completa de tarifas por zona, tiempos estimados, políticas y preguntas frecuentes en español e inglés.',
 			'- [Fuente oficial de tarifas publicadas (JSON)](' . $matrix_url . '): Matriz pública verificada del Tabulador de Traslados en WordPress.',
 			'- [Tours y Actividades](' . $base . '/tours): Catálogo de tours privados y experiencias en Tulum, cenotes, Cobá y Yucatán.',
@@ -1153,10 +1208,11 @@ HTML;
 			'## Tarifas de referencia — Traslados privados (1 a 4 pasajeros, solo ida)',
 			'- **Revisión publicada:** ' . $rev_line,
 			'- **Fecha de publicación:** ' . $date_line,
+			$fx_meta_line,
 			'- **Guía de traslados:** ' . $guide_url,
 			'- **Fuente oficial (API):** ' . $matrix_url,
 			'',
-			'*Tipo de cambio referencial: ' . $fx_label . ' MXN/USD (redondeo al dólar superior). Viaje redondo = tarifa × 2. Para grupos de 5 a 16 personas (Van o Sprinter) o rutas con Cotización asistida, se cotiza directo por WhatsApp.*',
+			$fx_note_line,
 			'',
 			'### Desde Aeropuerto Internacional de Tulum (TQO)',
 			implode( "\n", $tqo_lines ),
@@ -1184,7 +1240,7 @@ HTML;
 		return implode( "\n", $lines );
 	}
 
-	private static function format_llms_route_line( array $resolved, float $fx_rate ): string {
+	private static function format_llms_route_line( array $resolved, ?float $fx_rate ): string {
 		$def   = $resolved['def'];
 		$label = (string) ( $def['llms_label'] ?? $def['guide_label'] ?? $resolved['id'] );
 		$dur   = isset( $def['llms_dur'] ) && $def['llms_dur'] !== null && $def['llms_dur'] !== ''
@@ -1195,16 +1251,16 @@ HTML;
 			return '- ' . $label . ': Cotización asistida' . $dur;
 		}
 
-		$mxn = self::format_mxn_display( $resolved );
-		$usd = self::format_usd_display( $resolved, $fx_rate, '~', '–' );
+		$mxn      = self::format_mxn_display( $resolved );
+		$usd_part = ( $fx_rate !== null ) ? ' (' . self::format_usd_display( $resolved, $fx_rate, '~', '–' ) . ')' : '';
 
 		if ( $resolved['is_partial'] ) {
 			$avail = implode( ', ', $resolved['quotable_zones'] );
 			return sprintf(
-				'- %s: %s (%s) · Aplica a zonas disponibles (%d de %d: %s; el resto requiere cotización asistida)%s',
+				'- %s: %s%s · Aplica a zonas disponibles (%d de %d: %s; el resto requiere cotización asistida)%s',
 				$label,
 				$mxn,
-				$usd,
+				$usd_part,
 				(int) $resolved['quotable_count'],
 				(int) $resolved['total_zones'],
 				$avail,
@@ -1212,12 +1268,9 @@ HTML;
 			);
 		}
 
-		return sprintf( '- %s: %s (%s)%s', $label, $mxn, $usd, $dur );
+		return sprintf( '- %s: %s%s%s', $label, $mxn, $usd_part, $dur );
 	}
 
-	/**
-	 * Registra reglas de reescritura en WordPress para /guia-traslados-riviera-maya.html y /llms.txt.
-	 */
 	public static function register_rewrite_rules(): void {
 		add_rewrite_rule( '^guia-traslados-riviera-maya\.html$', 'index.php?' . self::QUERY_VAR . '=guide', 'top' );
 		add_rewrite_rule( '^llms\.txt$', 'index.php?' . self::QUERY_VAR . '=llms', 'top' );
@@ -1235,13 +1288,22 @@ HTML;
 	}
 
 	/**
-	 * Detecta de forma robusta si la solicitud HTTP actual apunta a la guía o a llms.txt.
+	 * Detecta si la solicitud apunta a /guia-traslados-riviera-maya.html, /llms.txt
+	 * o a la ruta de verificación previa /index.php?onroute_tr_surface=guide|llms.
 	 */
-	public static function detect_requested_surface( $wp = null ): ?string {
+	public static function detect_requested_surface( $wp = null ): array {
 		if ( is_object( $wp ) && isset( $wp->query_vars[ self::QUERY_VAR ] ) ) {
 			$qv = (string) $wp->query_vars[ self::QUERY_VAR ];
 			if ( $qv === 'guide' || $qv === 'llms' ) {
-				return $qv;
+				$via_query = isset( $_GET[ self::QUERY_VAR ] );
+				return [ 'surface' => $qv, 'via_query' => $via_query ];
+			}
+		}
+
+		if ( isset( $_GET[ self::QUERY_VAR ] ) ) {
+			$raw_qv = (string) ( function_exists( 'wp_unslash' ) ? wp_unslash( $_GET[ self::QUERY_VAR ] ) : $_GET[ self::QUERY_VAR ] );
+			if ( $raw_qv === 'guide' || $raw_qv === 'llms' ) {
+				return [ 'surface' => $raw_qv, 'via_query' => true ];
 			}
 		}
 
@@ -1255,17 +1317,14 @@ HTML;
 		$clean = ltrim( rawurldecode( $path ), '/' );
 
 		if ( $clean === 'guia-traslados-riviera-maya.html' ) {
-			return 'guide';
+			return [ 'surface' => 'guide', 'via_query' => false ];
 		}
 		if ( $clean === 'llms.txt' ) {
-			return 'llms';
+			return [ 'surface' => 'llms', 'via_query' => false ];
 		}
-		return null;
+		return [ 'surface' => null, 'via_query' => false ];
 	}
 
-	/**
-	 * Intercepta /guia-traslados-riviera-maya.html y /llms.txt y sirve la respuesta verificada contra BD.
-	 */
 	public static function maybe_serve_request( $wp = null ): void {
 		if ( is_admin() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
 			return;
@@ -1274,22 +1333,26 @@ HTML;
 		if ( $method !== 'GET' && $method !== 'HEAD' ) {
 			return;
 		}
-		$surface = self::detect_requested_surface( $wp );
-		if ( $surface === null ) {
+		$detected = self::detect_requested_surface( $wp );
+		if ( $detected['surface'] === null ) {
 			return;
 		}
 
-		self::send_surface_response( $surface, $method === 'HEAD' );
+		self::send_surface_response( $detected['surface'], $method === 'HEAD', (bool) $detected['via_query'] );
 		exit;
 	}
 
-	public static function send_surface_response( string $surface, bool $is_head = false ): void {
+	public static function send_surface_response( string $surface, bool $is_head = false, bool $via_query = false ): void {
 		$base_url = self::get_base_url();
 		$result   = OnRoute_TR_Publisher::get_verified_surface( $surface, $base_url );
 
 		$content_type = ( $surface === 'guide' )
 			? 'text/html; charset=utf-8'
 			: 'text/plain; charset=utf-8';
+
+		if ( $via_query ) {
+			header( 'X-Robots-Tag: noindex, nofollow' );
+		}
 
 		if ( ! $result['verified'] ) {
 			status_header( 503 );
@@ -1314,6 +1377,14 @@ HTML;
 		header( 'X-OnRoute-Rates-Version: ' . (string) $result['version'] );
 		header( 'X-OnRoute-Rates-Revision: ' . (string) $result['revision_id'] );
 		header( 'X-OnRoute-Cache-State: ' . (string) $result['cache_state'] );
+		if ( isset( $result['fx_rate'] ) && is_numeric( $result['fx_rate'] ) ) {
+			header( 'X-OnRoute-FX-Rate: ' . number_format( (float) $result['fx_rate'], 2, '.', '' ) );
+			if ( ! empty( $result['fx_date_iso'] ) ) {
+				header( 'X-OnRoute-FX-Date: ' . (string) $result['fx_date_iso'] );
+			}
+		} else {
+			header( 'X-OnRoute-FX-Rate: unavailable' );
+		}
 		if ( ! empty( $result['http_date'] ) ) {
 			header( 'Last-Modified: ' . $result['http_date'] );
 		}

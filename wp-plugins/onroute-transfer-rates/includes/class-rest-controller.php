@@ -20,6 +20,20 @@ class OnRoute_TR_REST_Controller {
 			'permission_callback' => '__return_true',
 		] );
 
+		// Público (solo lectura): fuente única de tipo de cambio USD/MXN.
+		register_rest_route( self::NAMESPACE, '/public/fx', [
+			'methods'             => 'GET',
+			'callback'            => [ $this, 'get_public_fx' ],
+			'permission_callback' => '__return_true',
+		] );
+
+		// Admin: refrescar manualmente la fuente única de tipo de cambio USD/MXN.
+		register_rest_route( self::NAMESPACE, '/admin/fx/refresh', [
+			'methods'             => 'POST',
+			'callback'            => [ $this, 'post_refresh_fx' ],
+			'permission_callback' => [ $this, 'can_publish' ],
+		] );
+
 		// Admin: bootstrap del tabulador.
 		register_rest_route( self::NAMESPACE, '/admin/bootstrap', [
 			'methods'             => 'GET',
@@ -150,7 +164,45 @@ class OnRoute_TR_REST_Controller {
 		$res->header( 'X-OnRoute-Rates-Version', (string) $payload['version'] );
 		$res->header( 'X-OnRoute-Rates-Revision', (string) ( $payload['revision_id'] ?? '' ) );
 		$res->header( 'X-OnRoute-Cache-State', (string) $verified['cache_state'] );
+		if ( ! empty( $payload['fx']['available'] ) && isset( $payload['fx']['effective_rate'] ) ) {
+			$res->header( 'X-OnRoute-FX-Rate', number_format( (float) $payload['fx']['effective_rate'], 2, '.', '' ) );
+			$res->header( 'X-OnRoute-FX-Date', (string) ( $payload['fx']['fetched_at_iso'] ?? '' ) );
+		} else {
+			$res->header( 'X-OnRoute-FX-Rate', 'unavailable' );
+		}
 		return $res;
+	}
+
+	public function get_public_fx( WP_REST_Request $request ) {
+		$fx   = OnRoute_TR_FX::to_public_array( OnRoute_TR_FX::get_state() );
+		$etag = '"onroute-fx-' . substr( (string) $fx['fingerprint'], 0, 12 ) . '"';
+
+		$if_none_match = $request->get_header( 'if_none_match' );
+		if ( is_string( $if_none_match ) && $if_none_match !== '' ) {
+			foreach ( explode( ',', $if_none_match ) as $candidate ) {
+				$c = trim( $candidate );
+				if ( $c === '*' || $c === $etag || $c === 'W/' . $etag ) {
+					$res = new WP_REST_Response( null, 304 );
+					$res->header( 'ETag', $etag );
+					$res->header( 'Cache-Control', 'no-cache, must-revalidate' );
+					return $res;
+				}
+			}
+		}
+
+		$res = new WP_REST_Response( $fx, 200 );
+		$res->header( 'ETag', $etag );
+		$res->header( 'Cache-Control', 'no-cache, must-revalidate' );
+		$res->header( 'X-OnRoute-FX-Rate', $fx['available'] && $fx['effective_rate'] !== null ? number_format( (float) $fx['effective_rate'], 2, '.', '' ) : 'unavailable' );
+		if ( ! empty( $fx['fetched_at_iso'] ) ) {
+			$res->header( 'X-OnRoute-FX-Date', (string) $fx['fetched_at_iso'] );
+		}
+		return $res;
+	}
+
+	public function post_refresh_fx( WP_REST_Request $request ) {
+		$fx = OnRoute_TR_FX::to_public_array( OnRoute_TR_FX::get_state( true ) );
+		return new WP_REST_Response( [ 'fx' => $fx ], 200 );
 	}
 
 	public function get_admin_bootstrap( WP_REST_Request $request ) {

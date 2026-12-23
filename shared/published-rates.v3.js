@@ -18,6 +18,7 @@
     publishedAt: null,
     catalogHash: null,
     routeCatalog: null,
+    fx: null,
     minimumOutsideMxn: 1400,
     tulumBaseZones: [],
     tulumBaseSet: new Set(),
@@ -127,12 +128,16 @@
           publishedAt: data.published_at || null,
           catalogHash: data.catalog_hash || null,
           routeCatalog: data.route_catalog || null,
+          fx: data.fx || null,
           minimumOutsideMxn: data.minimum_outside_tulum_mxn,
           tulumBaseZones: data.tulum_base_zones.slice(),
           tulumBaseSet: new Set(data.tulum_base_zones),
           matrix: data.matrix,
           error: null,
         };
+        if (window.OnRouteFX && typeof window.OnRouteFX.syncFromServer === 'function') {
+          window.OnRouteFX.syncFromServer(data.fx || { available: false, status: 'unavailable' });
+        }
         window.ONROUTE_RATES_VERSION = state.version;
         window.PRICE_MATRIX = state.matrix;
         inflight = null;
@@ -152,6 +157,7 @@
           publishedAt: null,
           catalogHash: null,
           routeCatalog: null,
+          fx: null,
           minimumOutsideMxn: 1400,
           tulumBaseZones: [],
           tulumBaseSet: new Set(),

@@ -22,6 +22,7 @@ define( 'ONROUTE_TR_CAP_PUBLISH', 'onroute_rates_publish' );
 
 require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-schema.php';
 require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-pricing-engine.php';
+require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-fx-provider.php';
 require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-public-surfaces.php';
 require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-publisher.php';
 require_once ONROUTE_TR_PLUGIN_DIR . 'includes/class-repository.php';

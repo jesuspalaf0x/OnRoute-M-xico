@@ -1,6 +1,5 @@
 {
   "schema_version": 1,
-  "default_fx_rate": 17.5,
   "routes": {
     "tqo-aldea-tulum-cristal": {
       "from_code": "TQO",

@@ -220,8 +220,13 @@ $plugin_dir = dirname( __DIR__, 2 ) . '/wp-plugins/onroute-transfer-rates';
 if ( ! defined( 'ONROUTE_TR_PLUGIN_DIR' ) ) {
 	define( 'ONROUTE_TR_PLUGIN_DIR', $plugin_dir . '/' );
 }
+if ( ! defined( 'ONROUTE_TR_FX_PRIMARY_URL' ) ) {
+	define( 'ONROUTE_TR_FX_PRIMARY_URL', '' );
+	define( 'ONROUTE_TR_FX_BACKUP_URL', '' );
+}
 require_once $plugin_dir . '/includes/class-schema.php';
 require_once $plugin_dir . '/includes/class-pricing-engine.php';
+require_once $plugin_dir . '/includes/class-fx-provider.php';
 require_once $plugin_dir . '/includes/class-public-surfaces.php';
 require_once $plugin_dir . '/includes/class-publisher.php';
 require_once $plugin_dir . '/includes/class-repository.php';
