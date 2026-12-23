@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * a partir de la revisión publicada verificada en WordPress y el tipo de cambio único (OnRoute_TR_FX).
  */
 class OnRoute_TR_Public_Surfaces {
-	const TEMPLATE_VERSION = '2026.12.23.1';
+	const TEMPLATE_VERSION = '2026.12.23.2';
 	const REWRITE_VERSION  = '1.2.1';
 	const QUERY_VAR        = 'onroute_tr_surface';
 
@@ -558,7 +558,7 @@ class OnRoute_TR_Public_Surfaces {
 		$e_fx_meta_es = self::esc_html( $fx_meta_es );
 		$e_year       = self::esc_html( $dates['year'] );
 		$e_ver_short  = $verified ? 'v' . $version : 'sin verificar';
-		$theme_ver    = defined( 'ONROUTE_TR_VERSION' ) ? ONROUTE_TR_VERSION : '1.2.1';
+		$theme_ver    = defined( 'ONROUTE_TR_VERSION' ) ? ONROUTE_TR_VERSION : '1.2.2';
 		$theme_js_url = defined( 'ONROUTE_TR_PLUGIN_URL' )
 			? rtrim( ONROUTE_TR_PLUGIN_URL, '/' ) . '/admin/assets/theme.js?ver=' . rawurlencode( $theme_ver )
 			: '/shared/theme.v1.js';
@@ -1572,9 +1572,11 @@ HTML;
 	}
 
 	private static function etag_matches( string $header, string $etag ): bool {
+		$norm_etag = ( strncmp( $etag, 'W/', 2 ) === 0 ) ? substr( $etag, 2 ) : $etag;
 		foreach ( explode( ',', $header ) as $candidate ) {
-			$c = trim( $candidate );
-			if ( $c === '*' || $c === $etag || $c === 'W/' . $etag ) {
+			$c      = trim( $candidate );
+			$norm_c = ( strncmp( $c, 'W/', 2 ) === 0 ) ? substr( $c, 2 ) : $c;
+			if ( $c === '*' || $c === $etag || $norm_c === $norm_etag ) {
 				return true;
 			}
 		}

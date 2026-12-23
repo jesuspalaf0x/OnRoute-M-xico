@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OnRoute México - Tabulador de Traslados
  * Description: Tabulador administrativo de tarifas de traslados con mapa satelital interactivo de polígonos, grupos exclusivos de descuentos/incrementos, borrador, publicación, historial y reversión.
- * Version: 1.2.1
+ * Version: 1.2.2
  * Author: OnRoute México
  * Requires PHP: 8.0
  */
@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ONROUTE_TR_VERSION', '1.2.1' );
+define( 'ONROUTE_TR_VERSION', '1.2.2' );
 define( 'ONROUTE_TR_PLUGIN_FILE', __FILE__ );
 define( 'ONROUTE_TR_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ONROUTE_TR_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

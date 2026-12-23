@@ -182,8 +182,8 @@ class OnRoute_TR_Publisher {
 			? OnRoute_TR_Public_Surfaces::render_guide_html( $payload, $base_url )
 			: OnRoute_TR_Public_Surfaces::render_llms_txt( $payload, $base_url );
 
-		$dates = OnRoute_TR_Public_Surfaces::format_published_dates( (string) ( $payload['published_at'] ?? '' ) );
-		$fx    = is_array( $payload['fx'] ?? null ) ? $payload['fx'] : [];
+		$rendered_http = gmdate( 'D, d M Y H:i:s' ) . ' GMT';
+		$fx            = is_array( $payload['fx'] ?? null ) ? $payload['fx'] : [];
 		$entry = [
 			'surface'        => $surface,
 			'revision_id'    => (int) ( $payload['revision_id'] ?? 0 ),
@@ -197,7 +197,7 @@ class OnRoute_TR_Publisher {
 			'fx_status'      => (string) ( $fx['status'] ?? 'unavailable' ),
 			'base_url'       => rtrim( $base_url, '/' ),
 			'etag'           => self::build_surface_etag( $surface, $payload, $base_url ),
-			'http_date'      => $dates['http_date'],
+			'http_date'      => $rendered_http,
 			'body'           => $body,
 		];
 
@@ -433,6 +433,6 @@ class OnRoute_TR_Publisher {
 		$cat  = substr( OnRoute_TR_Public_Surfaces::get_catalog_hash(), 0, 8 );
 		$fx   = substr( (string) ( $payload['fx_fingerprint'] ?? '' ), 0, 8 );
 		$host = substr( hash( 'sha256', rtrim( $base_url, '/' ) ), 0, 6 );
-		return '"onroute-' . $surface . '-v' . $ver . '-r' . $rid . '-' . $hash . '-' . $cat . '-fx' . $fx . '-' . $host . '"';
+		return 'W/"onroute-' . $surface . '-v' . $ver . '-r' . $rid . '-' . $hash . '-' . $cat . '-fx' . $fx . '-' . $host . '"';
 	}
 }
