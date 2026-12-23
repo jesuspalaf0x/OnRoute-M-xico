@@ -49,7 +49,9 @@ if ( $uri === '/admin' || $uri === '/admin/' ) {
 <head>
   <meta charset="utf-8">
   <title>Tabulador de Traslados · Entorno de Pruebas</title>
+  <script>(function(){try{window.ONROUTE_THEME_SCOPE='tabulador';var k='onroute-theme',s=null;try{s=localStorage.getItem(k)}catch(e){}var m=(s==='light'||s==='dark')?s:'auto';var d=new Date(),n=d.getHours()*60+d.getMinutes();var t=m==='auto'?((n>=450&&n<1140)?'light':'dark'):m;document.documentElement.dataset.onrouteTrTheme=t;document.documentElement.dataset.onrouteTrMode=m;}catch(e){}})();</script>
   <link rel="stylesheet" href="/admin-assets/tabulador.css">
+  <script src="/admin-assets/theme.js"></script>
 </head>
 <body style="margin:0;background:#f0f0f1;">
   <script>

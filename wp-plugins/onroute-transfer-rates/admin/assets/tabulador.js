@@ -1014,7 +1014,7 @@
     const [bx, by] = positions[to];
     const marker = (x, y, label, tone) => {
       put(annotation, 'rect', { x: x - (label.length > 1 ? 17 : 10), y: y - 10, width: label.length > 1 ? 34 : 20, height: 20, rx: 8, fill: tone, stroke: 'var(--or-paper)', 'stroke-width': 2 });
-      put(annotation, 'text', { x, y: y + 3.7, fill: 'var(--or-paper)', 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 800 }, label);
+      put(annotation, 'text', { x, y: y + 3.7, fill: 'var(--or-marker-ink)', 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 800 }, label);
     };
     if (origin === to) {
       marker(ax, ay, 'A/B', 'var(--or-a)');
@@ -1916,6 +1916,13 @@
       }
       preview();
     }).observe(get('map'));
+  }
+
+  // Montar control de tema (Automático / Claro / Oscuro) en el encabezado del Tabulador.
+  const themeSlot = get('theme-control');
+  if (themeSlot && window.OnRouteTheme && typeof window.OnRouteTheme.mountControl === 'function') {
+    window.OnRouteTheme.recalculate();
+    window.OnRouteTheme.mountControl(themeSlot, { lang: 'es', surface: 'tabulador' });
   }
 
   // Iniciar carga de Google Maps (únicamente en esta pantalla del tabulador) y datos desde WordPress.

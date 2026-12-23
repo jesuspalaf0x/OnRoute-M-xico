@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OnRoute México - Tabulador de Traslados
  * Description: Tabulador administrativo de tarifas de traslados con mapa satelital interactivo de polígonos, grupos exclusivos de descuentos/incrementos, borrador, publicación, historial y reversión.
- * Version: 1.2.0
+ * Version: 1.2.1
  * Author: OnRoute México
  * Requires PHP: 8.0
  */
@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ONROUTE_TR_VERSION', '1.2.0' );
+define( 'ONROUTE_TR_VERSION', '1.2.1' );
 define( 'ONROUTE_TR_PLUGIN_FILE', __FILE__ );
 define( 'ONROUTE_TR_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ONROUTE_TR_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -104,6 +104,18 @@ add_action( 'admin_menu', function () {
 		26
 	);
 
+	add_action( 'admin_head', function () use ( $hook ) {
+		if ( ! function_exists( 'get_current_screen' ) ) {
+			return;
+		}
+		$screen = get_current_screen();
+		if ( ! $screen || $screen->id !== $hook ) {
+			return;
+		}
+		// Aplica tema antes del primer pintado únicamente para el contenedor #onroute-rates-app (sin tocar el resto de wp-admin).
+		echo "<script>(function(){try{window.ONROUTE_THEME_SCOPE='tabulador';var k='onroute-theme',s=null;try{s=localStorage.getItem(k)}catch(e){}var m=(s==='light'||s==='dark')?s:'auto';var d=new Date(),n=d.getHours()*60+d.getMinutes();var t=m==='auto'?((n>=450&&n<1140)?'light':'dark'):m;document.documentElement.dataset.onrouteTrTheme=t;document.documentElement.dataset.onrouteTrMode=m;}catch(e){}})();</script>\n";
+	}, 1 );
+
 	add_action( 'admin_enqueue_scripts', function ( $current_hook ) use ( $hook ) {
 		if ( $current_hook !== $hook ) {
 			return;
@@ -115,8 +127,16 @@ add_action( 'admin_menu', function () {
 			ONROUTE_TR_VERSION
 		);
 
+		wp_enqueue_script(
+			'onroute-tr-theme',
+			ONROUTE_TR_PLUGIN_URL . 'admin/assets/theme.js',
+			[],
+			ONROUTE_TR_VERSION,
+			false
+		);
+
 		// Reutilizar la configuración existente del sitio (/config.js) únicamente en esta pantalla.
-		$admin_deps  = [];
+		$admin_deps  = [ 'onroute-tr-theme' ];
 		$config_file = ABSPATH . 'config.js';
 		$has_config  = is_readable( $config_file );
 		if ( $has_config ) {

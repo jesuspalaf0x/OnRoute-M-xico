@@ -18,6 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
         <span id="or-rev-badge" class="or-badge">Cargando revisión…</span>
         <span id="or-pending-badge" class="or-badge or-badge-pending" hidden></span>
         <button id="or-open-publish" type="button" class="or-primary" hidden>Revisar y publicar</button>
+        <div id="or-theme-control" class="or-theme-slot"></div>
       </div>
     </header>
 

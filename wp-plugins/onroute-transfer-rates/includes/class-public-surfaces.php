@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * a partir de la revisión publicada verificada en WordPress y el tipo de cambio único (OnRoute_TR_FX).
  */
 class OnRoute_TR_Public_Surfaces {
-	const TEMPLATE_VERSION = '2026.12.22.2';
+	const TEMPLATE_VERSION = '2026.12.23.1';
 	const REWRITE_VERSION  = '1.2.1';
 	const QUERY_VAR        = 'onroute_tr_surface';
 
@@ -558,6 +558,11 @@ class OnRoute_TR_Public_Surfaces {
 		$e_fx_meta_es = self::esc_html( $fx_meta_es );
 		$e_year       = self::esc_html( $dates['year'] );
 		$e_ver_short  = $verified ? 'v' . $version : 'sin verificar';
+		$theme_ver    = defined( 'ONROUTE_TR_VERSION' ) ? ONROUTE_TR_VERSION : '1.2.1';
+		$theme_js_url = defined( 'ONROUTE_TR_PLUGIN_URL' )
+			? rtrim( ONROUTE_TR_PLUGIN_URL, '/' ) . '/admin/assets/theme.js?ver=' . rawurlencode( $theme_ver )
+			: '/shared/theme.v1.js';
+		$e_theme_js   = self::esc_attr( $theme_js_url );
 
 		return <<<HTML
 <!doctype html>
@@ -565,6 +570,10 @@ class OnRoute_TR_Public_Surfaces {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    (function(){try{var k='onroute-theme',s=null;try{s=localStorage.getItem(k)}catch(e){}var m=(s==='light'||s==='dark')?s:'auto';var d=new Date(),n=d.getHours()*60+d.getMinutes();var t=m==='auto'?((n>=450&&n<1140)?'light':'dark'):m;var r=document.documentElement;r.dataset.theme=t;r.dataset.themeMode=m;r.style.colorScheme=t;var meta=document.querySelector('meta[name="color-scheme"]');if(meta)meta.setAttribute('content',t);}catch(e){}})();
+  </script>
   <title>Guía de Tarifas y Traslados Privados en Tulum y la Riviera Maya (TQO y CUN) · OnRoute México</title>
   <meta name="description" content="Tarifas fijas actualizadas de traslados privados desde el Aeropuerto de Tulum (TQO) y el Aeropuerto de Cancún (CUN) a Tulum, Playa del Carmen, Bacalar, Holbox, Valladolid y Mérida con OnRoute México.">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
@@ -591,14 +600,95 @@ class OnRoute_TR_Public_Surfaces {
   </script>
   <style>
     :root {
+      color-scheme: light dark;
       --bg: #f4f5f2;
       --surface: #ffffff;
+      --surface-elevated: #ffffff;
+      --surface-subtle: #f8faf8;
+      --surface-hover: #f4faf6;
+      --topbar-bg: #0a1f12;
+      --nav-bg: rgba(255, 255, 255, 0.96);
       --dark: #0a1f12;
       --ink: #0a0a0a;
+      --ink-body: rgba(10, 10, 10, 0.80);
       --muted: rgba(10, 10, 10, 0.65);
       --border: rgba(10, 10, 10, 0.08);
+      --border-strong: rgba(10, 10, 10, 0.16);
       --accent: #1FA84A;
       --accent-dark: #0F6B2E;
+      --accent-soft: rgba(31, 168, 74, 0.10);
+      --accent-soft-bg: #f0f7f2;
+      --accent-soft-border: rgba(31, 168, 74, 0.24);
+      --partial-note: #7a5200;
+      --alert-bg: #fff8e6;
+      --alert-border: #f0d58c;
+      --alert-text: #6b4e00;
+      --focus: #0F6B2E;
+      --shadow-popover: 0 18px 44px rgba(10, 31, 18, 0.15), 0 2px 8px rgba(0, 0, 0, 0.05);
+      --footer-bg: #0a0a0a;
+      --footer-text: rgba(255, 255, 255, 0.72);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme]) {
+        --bg: #0b120e;
+        --surface: #121c16;
+        --surface-elevated: #18261e;
+        --surface-subtle: #16221b;
+        --surface-hover: #1d2e24;
+        --topbar-bg: #06110a;
+        --nav-bg: rgba(14, 23, 18, 0.95);
+        --dark: #0e2317;
+        --ink: #edf3ee;
+        --ink-body: #d5e2d9;
+        --muted: #9eb3a5;
+        --border: rgba(226, 240, 231, 0.13);
+        --border-strong: rgba(226, 240, 231, 0.24);
+        --accent: #178a3d;
+        --accent-dark: #5ee087;
+        --accent-soft: rgba(74, 222, 128, 0.14);
+        --accent-soft-bg: #12261a;
+        --accent-soft-border: rgba(74, 222, 128, 0.30);
+        --partial-note: #fbbf24;
+        --alert-bg: #2e230c;
+        --alert-border: #ca8a04;
+        --alert-text: #fde68a;
+        --focus: #6ee799;
+        --shadow-popover: 0 20px 48px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(226, 240, 231, 0.14);
+        --footer-bg: #060b08;
+        --footer-text: rgba(237, 243, 238, 0.72);
+      }
+    }
+    :root[data-theme="light"] {
+      color-scheme: light;
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0b120e;
+      --surface: #121c16;
+      --surface-elevated: #18261e;
+      --surface-subtle: #16221b;
+      --surface-hover: #1d2e24;
+      --topbar-bg: #06110a;
+      --nav-bg: rgba(14, 23, 18, 0.95);
+      --dark: #0e2317;
+      --ink: #edf3ee;
+      --ink-body: #d5e2d9;
+      --muted: #9eb3a5;
+      --border: rgba(226, 240, 231, 0.13);
+      --border-strong: rgba(226, 240, 231, 0.24);
+      --accent: #178a3d;
+      --accent-dark: #5ee087;
+      --accent-soft: rgba(74, 222, 128, 0.14);
+      --accent-soft-bg: #12261a;
+      --accent-soft-border: rgba(74, 222, 128, 0.30);
+      --partial-note: #fbbf24;
+      --alert-bg: #2e230c;
+      --alert-border: #ca8a04;
+      --alert-text: #fde68a;
+      --focus: #6ee799;
+      --shadow-popover: 0 20px 48px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(226, 240, 231, 0.14);
+      --footer-bg: #060b08;
+      --footer-text: rgba(237, 243, 238, 0.72);
     }
     * { box-sizing: border-box; }
     html, body {
@@ -611,8 +701,9 @@ class OnRoute_TR_Public_Surfaces {
     }
     a { color: var(--accent-dark); text-decoration: none; }
     a:hover { text-decoration: underline; }
+    a:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     .topbar {
-      background: var(--dark);
+      background: var(--topbar-bg);
       color: #fff;
       font-size: 12px;
       padding: 8px 32px;
@@ -620,11 +711,58 @@ class OnRoute_TR_Public_Surfaces {
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 10px 16px;
     }
     .topbar a { color: #fff; }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-left: auto;
+    }
+    .topbar-note { opacity: 0.88; }
+    .onr-theme-switcher { position: relative; display: inline-flex; align-items: center; z-index: 40; }
+    .onr-theme-trigger {
+      display: inline-flex; align-items: center; gap: 5px; min-height: 26px;
+      padding: 3px 9px; border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff; font: 600 11px/1.2 'Inter', sans-serif; cursor: pointer; white-space: nowrap;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .onr-theme-trigger:hover { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.38); }
+    .onr-theme-trigger:focus-visible { outline: 2px solid #7dd87e; outline-offset: 2px; }
+    .onr-theme-trigger-icon, .onr-theme-trigger-caret { display: inline-flex; align-items: center; }
+    .onr-theme-switcher.is-open .onr-theme-trigger-caret { transform: rotate(180deg); }
+    .onr-theme-menu {
+      position: absolute; top: calc(100% + 6px); right: 0;
+      min-width: 224px; max-width: min(260px, calc(100vw - 24px));
+      padding: 6px; border-radius: 12px;
+      background: var(--surface-elevated); border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-popover); color: var(--ink); z-index: 1200;
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .onr-theme-menu[hidden] { display: none !important; }
+    .onr-theme-option {
+      width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+      border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--ink);
+      font-family: 'Inter', sans-serif; text-align: left; cursor: pointer;
+    }
+    .onr-theme-option:hover, .onr-theme-option:focus-visible { background: var(--surface-hover); }
+    .onr-theme-option.is-active { background: var(--accent-soft-bg); border-color: var(--accent-soft-border); }
+    .onr-theme-opt-icon {
+      width: 26px; height: 26px; border-radius: 8px;
+      background: var(--accent-soft); color: var(--accent-dark);
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .onr-theme-opt-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .onr-theme-opt-title { font-size: 12.5px; font-weight: 700; color: var(--ink); line-height: 1.25; }
+    .onr-theme-opt-desc { font-size: 10.5px; font-weight: 500; color: var(--muted); line-height: 1.3; }
+    .onr-theme-opt-check { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--accent-dark); flex-shrink: 0; }
     .navbar {
-      background: rgba(255, 255, 255, 0.96);
+      background: var(--nav-bg);
+      backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--border);
       padding: 14px 32px;
       display: flex;
@@ -636,8 +774,16 @@ class OnRoute_TR_Public_Surfaces {
       z-index: 20;
     }
     .navbar img { height: 38px; display: block; }
+    .onr-logo-adaptive { display: inline-flex; align-items: center; }
+    .onr-logo-adaptive .onr-logo-dark { display: none; }
+    :root[data-theme="dark"] .onr-logo-adaptive .onr-logo-light { display: none; }
+    :root[data-theme="dark"] .onr-logo-adaptive .onr-logo-dark { display: block; }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme]) .onr-logo-adaptive .onr-logo-light { display: none; }
+      :root:not([data-theme]) .onr-logo-adaptive .onr-logo-dark { display: block; }
+    }
     .nav-links { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; font-size: 14px; font-weight: 500; }
-    .nav-links a { color: rgba(10, 10, 10, 0.78); }
+    .nav-links a { color: var(--ink-body); }
     .btn {
       display: inline-flex;
       align-items: center;
@@ -667,6 +813,7 @@ class OnRoute_TR_Public_Surfaces {
       background: var(--dark);
       color: #fff;
       border-radius: 20px;
+      border: 1px solid var(--border);
       padding: 40px;
       margin-bottom: 28px;
     }
@@ -684,16 +831,16 @@ class OnRoute_TR_Public_Surfaces {
       padding-top: 14px;
       border-top: 1px solid rgba(255, 255, 255, 0.14);
       font-size: 12.5px;
-      color: rgba(255, 255, 255, 0.82);
+      color: rgba(255, 255, 255, 0.86);
       display: flex;
       flex-direction: column;
       gap: 6px;
     }
     .revision-meta a { color: #7dd87e; font-weight: 600; }
     .alert-assisted {
-      background: #fff8e6;
-      border: 1px solid #f0d58c;
-      color: #6b4e00;
+      background: var(--alert-bg);
+      border: 1px solid var(--alert-border);
+      color: var(--alert-text);
       border-radius: 14px;
       padding: 16px 20px;
       margin-bottom: 24px;
@@ -705,9 +852,9 @@ class OnRoute_TR_Public_Surfaces {
       margin-top: 0;
     }
     h1 { font-size: clamp(2rem, 3.6vw, 3rem); line-height: 1.08; margin-bottom: 16px; }
-    h2 { font-size: clamp(1.35rem, 2.2vw, 1.75rem); line-height: 1.2; margin-bottom: 12px; }
-    h3 { font-size: 1.05rem; margin-bottom: 6px; }
-    .hero-card p { color: rgba(255, 255, 255, 0.85); max-width: 760px; font-size: 16px; margin: 0 0 22px; }
+    h2 { font-size: clamp(1.35rem, 2.2vw, 1.75rem); line-height: 1.2; margin-bottom: 12px; color: var(--ink); }
+    h3 { font-size: 1.05rem; margin-bottom: 6px; color: var(--ink); }
+    .hero-card p { color: rgba(255, 255, 255, 0.88); max-width: 760px; font-size: 16px; margin: 0 0 22px; }
     .cta-row { display: flex; gap: 12px; flex-wrap: wrap; }
     .card {
       background: var(--surface);
@@ -728,7 +875,7 @@ class OnRoute_TR_Public_Surfaces {
       padding: 16px;
       border: 1px solid var(--border);
     }
-    .fact strong { display: block; font-size: 14px; margin-bottom: 4px; color: var(--dark); }
+    .fact strong { display: block; font-size: 14px; margin-bottom: 4px; color: var(--ink); }
     .fact span { font-size: 13px; color: var(--muted); }
     .table-wrap {
       overflow-x: auto;
@@ -740,7 +887,8 @@ class OnRoute_TR_Public_Surfaces {
       width: 100%;
       border-collapse: collapse;
       font-size: 14px;
-      background: #fff;
+      background: var(--surface);
+      color: var(--ink);
     }
     th, td {
       padding: 12px 16px;
@@ -749,7 +897,7 @@ class OnRoute_TR_Public_Surfaces {
       vertical-align: top;
     }
     th {
-      background: #f8faf8;
+      background: var(--surface-subtle);
       font-size: 11px;
       text-transform: uppercase;
       letter-spacing: 0.08em;
@@ -757,7 +905,7 @@ class OnRoute_TR_Public_Surfaces {
       font-weight: 700;
     }
     tr:last-child td { border-bottom: none; }
-    .price { font-family: 'Archivo', sans-serif; font-weight: 800; color: var(--dark); white-space: nowrap; }
+    .price { font-family: 'Archivo', sans-serif; font-weight: 800; color: var(--ink); white-space: nowrap; }
     .price-assisted { color: var(--accent-dark); font-weight: 700; }
     .partial-note {
       display: block;
@@ -765,7 +913,7 @@ class OnRoute_TR_Public_Surfaces {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
       font-size: 11.5px;
       font-weight: 500;
-      color: #7a5200;
+      color: var(--partial-note);
       white-space: normal;
       line-height: 1.35;
     }
@@ -777,18 +925,19 @@ class OnRoute_TR_Public_Surfaces {
       padding: 18px 20px;
       border: 1px solid var(--border);
     }
-    .faq-item p { margin: 0; font-size: 14px; color: rgba(10, 10, 10, 0.78); }
+    .faq-item p { margin: 0; font-size: 14px; color: var(--ink-body); }
     .en-box {
-      background: #f0f7f2;
-      border: 1px solid rgba(31, 168, 74, 0.22);
+      background: var(--accent-soft-bg);
+      border: 1px solid var(--accent-soft-border);
       border-radius: 14px;
       padding: 22px 24px;
     }
     footer {
-      background: #0a0a0a;
-      color: rgba(255, 255, 255, 0.7);
+      background: var(--footer-bg);
+      color: var(--footer-text);
       padding: 32px 24px;
       font-size: 13px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
     }
     .footer-inner {
       max-width: 1120px;
@@ -802,19 +951,25 @@ class OnRoute_TR_Public_Surfaces {
     footer a { color: #7dd87e; }
     @media (max-width: 700px) {
       .topbar, .navbar { padding: 12px 16px; }
+      .topbar-note { display: none; }
       .hero-card, .card { padding: 22px 18px; }
     }
   </style>
+  <script src="{$e_theme_js}" defer></script>
 </head>
 <body>
   <div class="topbar">
     <div>WhatsApp 24/7: <a href="https://wa.me/529841068542">+52 (984) 106 8542</a> · Email: <a href="mailto:hola@onroutemx.com">hola@onroutemx.com</a></div>
-    <div>Cancelación gratis hasta 24h antes · Conductores bilingües ES/EN</div>
+    <div class="topbar-right">
+      <span class="topbar-note">Cancelación gratis hasta 24h antes · Conductores bilingües ES/EN</span>
+      <div id="onroute-guide-theme-control" class="topbar-theme"></div>
+    </div>
   </div>
 
   <header class="navbar">
-    <a href="/" aria-label="OnRoute México Inicio">
-      <img src="/uploads/Marca%20OnRoute/marca_onroute_a_color.png" alt="OnRoute México">
+    <a href="/" class="onr-logo-adaptive" aria-label="OnRoute México Inicio">
+      <img class="onr-logo-light" src="/uploads/Marca%20OnRoute/marca_onroute_a_color.png" alt="OnRoute México">
+      <img class="onr-logo-dark" src="/uploads/Marca%20OnRoute/marca_onroute_en_blanco.png" alt="OnRoute México">
     </a>
     <nav class="nav-links" aria-label="Navegación principal">
       <a href="/">Inicio</a>
@@ -987,6 +1142,21 @@ class OnRoute_TR_Public_Surfaces {
       </div>
     </div>
   </footer>
+  <script>
+    (function () {
+      function mount() {
+        var slot = document.getElementById('onroute-guide-theme-control');
+        if (slot && window.OnRouteTheme && typeof window.OnRouteTheme.mountControl === 'function') {
+          window.OnRouteTheme.mountControl(slot, { lang: 'es', surface: 'topbar' });
+        }
+      }
+      if (document.readyState === 'loading') {
+        window.addEventListener('DOMContentLoaded', mount);
+      } else {
+        mount();
+      }
+    })();
+  </script>
 </body>
 </html>
 HTML;
